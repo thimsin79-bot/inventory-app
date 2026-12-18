@@ -1,62 +1,96 @@
 'use client'
 
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import Link from 'next/link'
-import { getInventoryItems, getRequests } from '@/services/inventoryService'
-import type { Tables } from '@/types/database.types'
-import { formatMoney } from '@/utils/format'
+import { getDashboardData, type DashboardItem } from '@/services/inventoryService'
+import { formatDate, formatMoney } from '@/utils/format'
 import { useAsyncData } from '@/hooks/useAsyncData'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { DataTable, type Column } from '@/components/DataTable'
-import { Card, EmptyState, PageHeader } from '@/components/ui'
+import { Badge, Button, Card, EmptyState, PageHeader, StatusBadge } from '@/components/ui'
 
-type ItemRow = Tables<'items'>
-type RequestRow = Tables<'requests'>
+function toneText(tone: 'warn' | 'bad' | 'info' | 'good' | undefined): string {
+  if (tone === 'warn') return 'text-amber-700 dark:text-amber-400'
+  if (tone === 'bad') return 'text-red-700 dark:text-red-400'
+  if (tone === 'info') return 'text-sky-700 dark:text-sky-400'
+  return 'text-zinc-900 dark:text-zinc-50'
+}
 
 export default function DashboardPage() {
-  const loadOverview = useCallback(async () => {
-    const [items, requests] = await Promise.all([
-      getInventoryItems() as Promise<ItemRow[]>,
-      getRequests(),
-    ])
-    return { items, requests }
-  }, [])
-
-  const state = useAsyncData(loadOverview)
+  const state = useAsyncData(getDashboardData)
 
   const stats = useMemo(() => {
     const items = state.data?.items ?? []
     const requests = state.data?.requests ?? []
+    const purchases = state.data?.purchases ?? []
+
     let units = 0
     let costValue = 0
-    let retailValue = 0
-    let lowStock = 0
+    let low = 0
+    let out = 0
     for (const i of items) {
       units += i.qty
       costValue += i.qty * Number(i.cost)
-      retailValue += i.qty * Number(i.price)
-      if (i.qty <= i.min_qty) lowStock++
+      if (i.qty <= 0) out++
+      else if (i.qty <= i.min_qty) low++
     }
+
     return {
       totalItems: items.length,
       units,
       costValue,
-      retailValue,
-      lowStock,
-      pendingRequests: requests.filter((r) => r.status === 'Pending').length,
+      low,
+      out,
+      atOrBelowMin: low + out,
+      pendingRequests: requests.filter((r) => r.status.toLowerCase() === 'pending').length,
+      openPurchases: purchases.filter((p) => !/received|completed|delivered/i.test(p.status)).length,
     }
   }, [state.data])
 
-  const lowStockItems = useMemo(
-    () => (state.data?.items ?? []).filter((i) => i.qty <= i.min_qty).slice(0, 8),
+  const lowStockItems = useMemo(() => {
+    const items = state.data?.items ?? []
+    return items
+      .filter((i) => i.qty <= i.min_qty)
+      .sort((a, b) => a.qty - a.min_qty - (b.qty - b.min_qty) || a.qty - b.qty)
+      .slice(0, 10)
+  }, [state.data])
+
+  const pendingRequests = useMemo(
+    () => (state.data?.requests ?? []).filter((r) => r.status.toLowerCase() === 'pending').slice(0, 5),
     [state.data],
   )
 
-  const lowColumns: Column<ItemRow>[] = [
-    { key: 'barcode', header: 'Barcode', render: (r) => <span className="font-mono text-xs">{r.barcode}</span> },
-    { key: 'name', header: 'Item', render: (r) => <span className="font-medium text-zinc-900 dark:text-zinc-100">{r.name}</span> },
-    { key: 'qty', header: 'On hand', render: (r) => <span className="tabular-nums font-semibold text-amber-700 dark:text-amber-400">{r.qty}</span> },
-    { key: 'min', header: 'Min', render: (r) => <span className="tabular-nums text-zinc-500">{r.min_qty}</span> },
+  const recentPurchases = useMemo(() => (state.data?.purchases ?? []).slice(0, 5), [state.data])
+
+  const lowColumns: Column<DashboardItem>[] = [
+    {
+      key: 'name',
+      header: 'Item',
+      render: (r) => (
+        <div className="min-w-0">
+          <p className="truncate font-medium text-zinc-900 dark:text-zinc-100">{r.name}</p>
+          <p className="font-mono text-xs text-zinc-500 dark:text-zinc-400">{r.barcode}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'qty',
+      header: 'On hand',
+      render: (r) => (
+        <span
+          className={`tabular-nums font-semibold ${
+            r.qty <= 0 ? 'text-red-700 dark:text-red-400' : 'text-amber-700 dark:text-amber-400'
+          }`}
+        >
+          {r.qty}
+        </span>
+      ),
+    },
+    {
+      key: 'min',
+      header: 'Min',
+      render: (r) => <span className="tabular-nums text-zinc-500 dark:text-zinc-400">{r.min_qty}</span>,
+    },
     { key: 'unit', header: 'Unit', render: (r) => r.unit },
   ]
 
@@ -64,62 +98,148 @@ export default function DashboardPage() {
     { label: 'Items tracked', value: stats.totalItems.toLocaleString() },
     { label: 'Units on hand', value: stats.units.toLocaleString() },
     { label: 'Stock value (cost)', value: formatMoney(stats.costValue) },
-    { label: 'Retail value', value: formatMoney(stats.retailValue) },
-    { label: 'At or below min', value: stats.lowStock.toLocaleString(), tone: stats.lowStock > 0 ? 'warn' : 'good' },
-    { label: 'Pending requests', value: stats.pendingRequests.toLocaleString(), tone: stats.pendingRequests > 0 ? 'info' : 'good' },
+    { label: 'Low stock', value: stats.low.toLocaleString(), tone: stats.low > 0 ? 'warn' : 'good' },
+    { label: 'Out of stock', value: stats.out.toLocaleString(), tone: stats.out > 0 ? 'bad' : 'good' },
+    {
+      label: 'Pending requests',
+      value: stats.pendingRequests.toLocaleString(),
+      tone: stats.pendingRequests > 0 ? 'info' : 'good',
+    },
   ] as const
 
   return (
     <>
-      <PageHeader title="Dashboard" description="Inventory position across all warehouses." />
+      <PageHeader
+        title="Dashboard"
+        description="Inventory position, stock alerts and recent activity in one view."
+        actions={
+          <>
+            <Button size="sm" onClick={state.reload} disabled={state.loading}>
+              Refresh
+            </Button>
+            <Link
+              href="/stock-in"
+              className="inline-flex items-center justify-center rounded-md bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white"
+            >
+              Stock In
+            </Link>
+          </>
+        }
+      />
 
       <AsyncBoundary loading={state.loading} error={state.error} errorCode={state.errorCode} onRetry={state.reload}>
-          <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-3">
-            {tiles.map((t) => (
-              <Card key={t.label} className="px-4 py-3">
-                <p className="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{t.label}</p>
-                <p
-                  className={`mt-1 text-2xl font-semibold tabular-nums ${
-                    'tone' in t && t.tone === 'warn'
-                      ? 'text-amber-700 dark:text-amber-400'
-                      : 'text-zinc-900 dark:text-zinc-50'
-                  }`}
-                >
-                  {t.value}
-                </p>
-              </Card>
-            ))}
-          </div>
-
-          <Card>
-            <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
-              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">Needs restocking</h2>
-              <Link href="/inventory" className="text-xs text-sky-700 hover:underline dark:text-sky-400">
-                View inventory
-              </Link>
-            </div>
-              <DataTable
-                columns={lowColumns}
-                rows={lowStockItems}
-                rowKey={(r) => r.id}
-                empty={<EmptyState title="Stock levels healthy" hint="No item is at or below its minimum quantity." />}
-              />
-            </Card>
-
-          {state.data && state.data.requests.filter((r) => r.status === 'Pending').length > 0 && (
-            <Card className="mt-6 px-4 py-3">
-              <p className="text-sm text-zinc-600 dark:text-zinc-300">
-                <span className="font-semibold text-zinc-900 dark:text-zinc-50">
-                  {state.data.requests.filter((r: RequestRow) => r.status === 'Pending').length} request(s)
-                </span>{' '}
-                awaiting approval.{' '}
-                <Link href="/requests" className="text-sky-700 hover:underline dark:text-sky-400">
-                  Review requests
-                </Link>
+        <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-3">
+          {tiles.map((t) => (
+            <Card key={t.label} className="px-4 py-3">
+              <p className="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                {t.label}
+              </p>
+              <p
+                className={`mt-1 text-2xl font-semibold tabular-nums ${toneText(
+                  'tone' in t ? t.tone : undefined,
+                )}`}
+              >
+                {t.value}
               </p>
             </Card>
-          )}
-          </AsyncBoundary>
+          ))}
+        </div>
+
+        <Card className="mb-6">
+          <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">Needs restocking</h2>
+              {stats.atOrBelowMin > 0 && <Badge tone="warn">{stats.atOrBelowMin} at risk</Badge>}
+            </div>
+            <Link href="/inventory" className="text-xs text-sky-700 hover:underline dark:text-sky-400">
+              View inventory
+            </Link>
+          </div>
+          <DataTable
+            columns={lowColumns}
+            rows={lowStockItems}
+            rowKey={(r) => r.id}
+            rowClassName={(r) => (r.qty <= 0 ? 'bg-red-50/60 dark:bg-red-950/20' : '')}
+            empty={
+              <EmptyState
+                title="Stock levels healthy"
+                hint="No item is at or below its minimum quantity."
+              />
+            }
+          />
+        </Card>
+
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card className="overflow-hidden">
+            <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">Pending requests</h2>
+                {stats.pendingRequests > 0 && <Badge tone="info">{stats.pendingRequests}</Badge>}
+              </div>
+              <Link href="/requests" className="text-xs text-sky-700 hover:underline dark:text-sky-400">
+                Review
+              </Link>
+            </div>
+            {pendingRequests.length === 0 ? (
+              <p className="px-4 py-6 text-sm text-zinc-500 dark:text-zinc-400">
+                No requests awaiting approval.
+              </p>
+            ) : (
+              <ul className="divide-y divide-zinc-100 dark:divide-zinc-800/60">
+                {pendingRequests.map((r) => (
+                  <li key={r.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                        {r.item_name}
+                      </p>
+                      <p className="truncate text-xs text-zinc-500 dark:text-zinc-400">
+                        {r.dept} · {r.qty} · {formatDate(r.date)}
+                      </p>
+                    </div>
+                    <StatusBadge status={r.status} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          <Card className="overflow-hidden">
+            <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">Recent purchases</h2>
+                {stats.openPurchases > 0 && <Badge tone="warn">{stats.openPurchases} open</Badge>}
+              </div>
+              <Link href="/stock-in" className="text-xs text-sky-700 hover:underline dark:text-sky-400">
+                Stock In
+              </Link>
+            </div>
+            {recentPurchases.length === 0 ? (
+              <p className="px-4 py-6 text-sm text-zinc-500 dark:text-zinc-400">No purchase orders yet.</p>
+            ) : (
+              <ul className="divide-y divide-zinc-100 dark:divide-zinc-800/60">
+                {recentPurchases.map((p) => (
+                  <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                        {p.invoice || p.id}
+                      </p>
+                      <p className="truncate text-xs text-zinc-500 dark:text-zinc-400">
+                        {p.supplier?.company ?? 'No supplier'} · {formatDate(p.date)}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <span className="text-sm tabular-nums text-zinc-700 dark:text-zinc-300">
+                        {formatMoney(p.total)}
+                      </span>
+                      <StatusBadge status={p.status} />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
+      </AsyncBoundary>
     </>
   )
 }

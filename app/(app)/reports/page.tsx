@@ -124,8 +124,8 @@ export default function ReportsPage() {
       const supplier = p.supplier?.company ?? 'Unassigned'
       const row = map.get(supplier) ?? { key: supplier, supplier, orders: 0, units: 0, spend: 0, last: null }
       row.orders += 1
-      row.units += p.items_count
-      row.spend += Number(p.total)
+      row.units += Number(p.items_count ?? 0)
+      row.spend += Number(p.total ?? 0)
       row.last = latest(row.last, p.date)
       map.set(supplier, row)
     }
@@ -135,14 +135,14 @@ export default function ReportsPage() {
   const departments = useMemo(() => {
     const map = new Map<string, DepartmentRow>()
     for (const r of state.data?.requests ?? []) {
-      const row = map.get(r.dept) ?? { key: r.dept, department: r.dept, requests: 0, pending: 0, approved: 0, rejected: 0, qty: 0 }
-      const status = r.status.toLowerCase()
+      const row = map.get(String(r.dept)) ?? { key: String(r.dept), department: String(r.dept), requests: 0, pending: 0, approved: 0, rejected: 0, qty: 0 }
+      const status = String(r.status ?? '').toLowerCase()
       row.requests += 1
-      row.qty += r.qty
+      row.qty += Number(r.qty ?? 0)
       if (status === 'pending') row.pending += 1
       else if (status === 'approved') row.approved += 1
       else if (status === 'rejected') row.rejected += 1
-      map.set(r.dept, row)
+      map.set(String(r.dept), row)
     }
     return [...map.values()].sort((a, b) => b.requests - a.requests)
   }, [state.data])
@@ -150,10 +150,10 @@ export default function ReportsPage() {
   const maintenance = useMemo(() => {
     const map = new Map<string, MaintenanceStatusRow>()
     for (const m of state.data?.maintenance ?? []) {
-      const row = map.get(m.status) ?? { key: m.status, status: m.status, records: 0, cost: 0 }
+      const row = map.get(String(m.status)) ?? { key: String(m.status), status: String(m.status), records: 0, cost: 0 }
       row.records += 1
-      row.cost += Number(m.cost)
-      map.set(m.status, row)
+      row.cost += Number(m.cost ?? 0)
+      map.set(String(m.status), row)
     }
     return [...map.values()].sort((a, b) => b.records - a.records)
   }, [state.data])

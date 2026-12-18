@@ -31,8 +31,8 @@ Hard rules for this repo:
   functions `list_login_users` / `create_login_user` / `delete_login_user` — never through
   table grants, and hashes are never returned. Do not upgrade this to a real session
   layer (server-issued cookies, RLS-to-`authenticated`) without an explicit request.
-- All data access is client-side through `services/inventoryService.ts` with the publishable key;
-  `anon` is granted every screen command and `authenticated` is revoked everywhere.
+- **Data access (updated 2026-12-18):** `services/inventoryService.ts` is a `'use server'` module querying Neon via `DATABASE_URL`; never import the Neon driver into client code and never expose `DATABASE_URL` to the browser. (Legacy note: before this it was client-side with the Supabase publishable key;
+  `anon` is granted every screen command and `authenticated` is revoked everywhere — Supabase-era rules.)
 - The Admin Console (`app/admin/users`) and its routes were removed 2026-10-10; there is no
   gated surface left. Do not re-add `adminSecretGate`, `permissionCheck`, or a session layer
   unless one is explicitly asked for.

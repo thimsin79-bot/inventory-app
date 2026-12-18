@@ -233,7 +233,7 @@ export default function StockOutPage() {
         <AsyncBoundary loading={requests.loading} error={requests.error} errorCode={requests.errorCode} onRetry={requests.reload}>
           <DataTable
             columns={columns}
-            rows={requestsData}
+            rows={requestsData as unknown as Tables<'requests'>[]}
             rowKey={(r) => r.id}
             empty={<div className="px-4 py-10 text-center text-sm text-zinc-500">No requests yet.</div>}
           />

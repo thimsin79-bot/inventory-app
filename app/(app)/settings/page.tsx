@@ -1,7 +1,8 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { getCompanySettings, saveCompanySettings, uploadCompanyLogo, companyLogoUrl } from '@/services/inventoryService'
+import { getCompanySettings, saveCompanySettings, uploadCompanyLogo } from '@/services/inventoryService'
+import { companyLogoUrl } from '@/lib/logo'
 import type { Tables } from '@/types/database.types'
 import { errorMessage } from '@/utils/errors'
 import { useAsyncData } from '@/hooks/useAsyncData'

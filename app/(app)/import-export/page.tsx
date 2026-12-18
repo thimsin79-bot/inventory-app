@@ -98,15 +98,15 @@ export default function ImportExportPage() {
     setError(null)
     try {
       setProgress('Loading current items…')
-      const current = (await getInventoryItems()) as ItemRow[]
-      const byBarcode = new Map(current.map((i) => [i.barcode, i.id]))
+      const current = await getInventoryItems()
+      const byBarcode = new Map(current.map((i) => [String(i.barcode), String(i.id)]))
 
       const categories = await getCategories()
-      const catByName = new Map(categories.map((c) => [c.name.trim().toLowerCase(), c.id]))
+      const catByName = new Map((categories).map((c) => [String(c.name).trim().toLowerCase(), String(c.id)]))
       const suppliers = await getSuppliers()
-      const supByName = new Map(suppliers.map((s) => [s.company.trim().toLowerCase(), s.id]))
+      const supByName = new Map((suppliers).map((s) => [String(s.company).trim().toLowerCase(), String(s.id)]))
       const warehouses = await getWarehouses()
-      const whByName = new Map(warehouses.map((w) => [w.name.trim().toLowerCase(), w.id]))
+      const whByName = new Map((warehouses).map((w) => [String(w.name).trim().toLowerCase(), String(w.id)]))
 
       let created = 0
       let updated = 0
@@ -128,7 +128,7 @@ export default function ImportExportPage() {
             if (hit) {
               payload.category_id = hit
             } else {
-              const added = await createCategory({ name: row.category.trim() })
+              const added = await createCategory({ name: String(row.category).trim() })
               catByName.set(key, added.id)
               createdCategories.add(added.name)
               payload.category_id = added.id
@@ -141,7 +141,7 @@ export default function ImportExportPage() {
             if (hit) {
               payload.supplier_id = hit
             } else {
-              const added = await createSupplier({ company: row.supplier.trim() })
+              const added = await createSupplier({ company: String(row.supplier).trim() })
               supByName.set(key, added.id)
               createdSuppliers.add(added.company)
               payload.supplier_id = added.id
@@ -149,7 +149,7 @@ export default function ImportExportPage() {
           }
 
           if (row.warehouse) {
-            const hit = whByName.get(row.warehouse.trim().toLowerCase())
+            const hit = whByName.get(String(row.warehouse).trim().toLowerCase())
             if (hit) payload.warehouse_id = hit
             else unknownWarehouses.add(row.warehouse)
           }
@@ -169,14 +169,14 @@ export default function ImportExportPage() {
           if (row.remark) payload.remark = row.remark
           if (row.status) payload.status = row.status
 
-          const existingId = row.barcode ? byBarcode.get(row.barcode) : undefined
+          const existingId = row.barcode ? byBarcode.get(String(row.barcode)) : undefined
           if (existingId) {
             await updateItem(existingId, payload)
             updated++
           } else {
             const barcode = row.barcode ?? (await nextBarcode())
             const inserted = await createItem({ ...payload, barcode })
-            byBarcode.set(inserted.barcode, inserted.id)
+            byBarcode.set(String((inserted).barcode), String((inserted).id))
             created++
           }
         } catch (e) {

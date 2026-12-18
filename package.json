@@ -14,7 +14,8 @@
     "check:rls": "node scripts/check-rls.mjs",
     "check": "npm run check:env && npm run check:rls",
     "smoke": "node scripts/smoke-forms.mjs",
-    "import:sheet": "node scripts/import-sheet.mjs"
+    "import:sheet": "node scripts/import-sheet.mjs",
+    "test:neon": "node scripts/test-neon.mjs"
   },
   "dependencies": {
     "@neon/realtime": "^0.2.3",

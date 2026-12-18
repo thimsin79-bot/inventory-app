@@ -69,7 +69,7 @@ export default function InventoryPage() {
     location: '',
     serial_number: '',
     category: '',
-    status: 'Completed',
+    status: '1st',
     cost: '0',
     purchase_date: '',
     supplier_name: '',
@@ -80,7 +80,7 @@ export default function InventoryPage() {
   const [maintainErrors, setMaintainErrors] = useState<Partial<Record<'item_name' | 'date' | 'cost', string>>>({})
 
   const loadItems = useCallback(
-    () => getInventoryItems(undefined, { categoryId, search, purchaseDate }) as Promise<ItemRow[]>,
+    () => getInventoryItems({ categoryId, search, purchaseDate }) as Promise<ItemRow[]>,
     [categoryId, search, purchaseDate],
   )
 

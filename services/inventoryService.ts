@@ -1,418 +1,279 @@
-import { SupabaseClient } from '@supabase/supabase-js'
-import { createClient as createBrowserClient } from '@/lib/supabase/client'
-import type { Database, Inserts, Updates } from '@/types/database.types'
+'use server'
 
-type Client = SupabaseClient<Database>
+// Server actions: runs only on the server so DATABASE_URL never reaches the browser.
+import { neon } from '@neondatabase/serverless'
+import type { Inserts, Tables, Updates } from '@/types/database.types'
 
-function getClient(client?: Client): Client {
-  return client ?? (createBrowserClient() as unknown as Client)
+type Row = Record<string, unknown>
+
+function getSql() {
+  const url = process.env.DATABASE_URL
+  if (!url) throw new Error('DATABASE_URL is not configured')
+  return neon(url)
 }
 
-/**
- * `requests` and `purchases` both use a TEXT primary
- * key with no column default (only `items.id` has one), so an id has to be
- * supplied on insert. Generating it here keeps the format in one place instead
- * of every caller inventing its own.
- */
+function n(v: unknown): number {
+  if (typeof v === 'number') return v
+  if (typeof v === 'string' && v.trim() !== '' && !Number.isNaN(Number(v))) return Number(v)
+  return 0
+}
+
+function normalizeRow(row: Row): Row {
+  const r = { ...row }
+  for (const k of ['cost', 'price', 'min_qty', 'qty', 'capacity', 'items_count', 'total']) {
+    if (k in r && r[k] !== null && r[k] !== undefined) r[k] = n(r[k])
+  }
+  return r
+}
+
+function normalizeRows<T extends Row>(rows: T[]): T[] {
+  return rows.map((r) => normalizeRow(r) as T)
+}
+
 function nextId(prefix: string, length: number): string {
-  // Excludes I/O/0/1 to avoid transcription mistakes when read off a screen.
   const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
   let out = ''
-  for (let i = 0; i < length; i++) {
-    out += alphabet[Math.floor(Math.random() * alphabet.length)]
-  }
-  return `${prefix}-${out}`
+  for (let i = 0; i < length; i++) out += alphabet[Math.floor(Math.random() * alphabet.length)]
+  return prefix + '-' + out
 }
 
-/**
- * Fetch all inventory items, optionally filtered by category or search term
- */
-export async function getInventoryItems(client?: Client, options?: {
+function setClauses(updates: Row): { sql: string; values: unknown[] } {
+  const keys = Object.keys(updates).filter((k) => updates[k] !== undefined)
+  const values = keys.map((k) => updates[k])
+  const sql = keys.map((k, i) => '"' + k + '" = $' + (i + 1)).join(', ')
+  return { sql, values }
+}
+
+async function one<T extends Row>(query: string, params: unknown[] = []): Promise<T> {
+  const sql = getSql()
+  const rows = normalizeRows((await sql.query(query, params)) as T[])
+  if (!rows[0]) throw new Error('Not found')
+  return rows[0]
+}
+
+async function many<T extends Row>(query: string, params: unknown[] = []): Promise<T[]> {
+  const sql = getSql()
+  return normalizeRows((await sql.query(query, params)) as T[])
+}
+
+async function exec(query: string, params: unknown[] = []): Promise<void> {
+  const sql = getSql()
+  await sql.query(query, params)
+}
+
+export type InventoryItem = Tables<'items'> & {
+  category: Tables<'categories'> | null
+  warehouse: Tables<'warehouses'> | null
+  supplier: Tables<'suppliers'> | null
+}
+
+export async function getInventoryItems(options?: {
   categoryId?: string
   search?: string
   purchaseDate?: string
-}) {
-  const supabase = getClient(client)
-  let query = supabase
-    .from('items')
-    .select(`
-      *,
-      category:categories(*),
-      warehouse:warehouses(*),
-      supplier:suppliers(*)
-    `)
-    .order('name', { ascending: true })
-
+}): Promise<InventoryItem[]> {
+  const where: string[] = []
+  const params: unknown[] = []
   if (options?.categoryId && options.categoryId !== 'all') {
-    query = query.eq('category_id', options.categoryId)
+    params.push(options.categoryId)
+    where.push(`i.category_id = $${params.length}`)
   }
-
   if (options?.search) {
-    query = query.or(`name.ilike.%${options.search}%,barcode.ilike.%${options.search}%,brand.ilike.%${options.search}%`)
+    params.push(`%${options.search}%`)
+    const p = `$${params.length}`
+    where.push(`(i.name ILIKE ${p} OR i.barcode ILIKE ${p} OR i.brand ILIKE ${p})`)
   }
-
   if (options?.purchaseDate) {
-    query = query.eq('purchase_date', options.purchaseDate)
+    params.push(options.purchaseDate)
+    where.push(`i.purchase_date = $${params.length}`)
   }
-
-  const { data, error } = await query
-  if (error) throw error
-  return data
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : ''
+  const rows = await many<InventoryItem>(
+    `SELECT i.*,
+      CASE WHEN c.id IS NULL THEN NULL ELSE jsonb_build_object('id',c.id,'name',c.name,'description',c.description,'created_at',c.created_at,'updated_at',c.updated_at) END AS category,
+      CASE WHEN w.id IS NULL THEN NULL ELSE jsonb_build_object('id',w.id,'name',w.name,'location',w.location,'manager',w.manager,'capacity',w.capacity,'created_at',w.created_at,'updated_at',w.updated_at) END AS warehouse,
+      CASE WHEN s.id IS NULL THEN NULL ELSE jsonb_build_object('id',s.id,'company',s.company,'contact',s.contact,'phone',s.phone,'email',s.email,'address',s.address,'created_at',s.created_at,'updated_at',s.updated_at) END AS supplier
+     FROM public.items i
+     LEFT JOIN public.categories c ON c.id = i.category_id
+     LEFT JOIN public.warehouses w ON w.id = i.warehouse_id
+     LEFT JOIN public.suppliers s ON s.id = i.supplier_id
+     ${whereSql}
+     ORDER BY i.name ASC`,
+    params,
+  )
+  return normalizeRows(rows)
 }
 
-/**
- * Fetch an item by its barcode
- */
-export async function getItemByBarcode(barcode: string, client?: Client) {
-  const supabase = getClient(client)
-  const { data, error } = await supabase
-    .from('items')
-    .select(`
-      *,
-      category:categories(*),
-      warehouse:warehouses(*)
-    `)
-    .eq('barcode', barcode)
-    .single()
-
-  if (error) throw error
-  return data
+export async function getItemByBarcode(barcode: string) {
+  const row = await one<Row>(
+    `SELECT i.*,
+      CASE WHEN c.id IS NULL THEN NULL ELSE jsonb_build_object('id',c.id,'name',c.name,'description',c.description,'created_at',c.created_at,'updated_at',c.updated_at) END AS category,
+      CASE WHEN w.id IS NULL THEN NULL ELSE jsonb_build_object('id',w.id,'name',w.name,'location',w.location,'manager',w.manager,'capacity',w.capacity,'created_at',w.created_at,'updated_at',w.updated_at) END AS warehouse
+     FROM public.items i
+     LEFT JOIN public.categories c ON c.id = i.category_id
+     LEFT JOIN public.warehouses w ON w.id = i.warehouse_id
+     WHERE i.barcode = $1 LIMIT 1`,
+    [barcode],
+  )
+  return normalizeRow(row)
 }
 
-/**
- * Fetch all categories
- */
-export async function getCategories(client?: Client) {
-  const supabase = getClient(client)
-  const { data, error } = await supabase
-    .from('categories')
-    .select('*')
-    .order('name', { ascending: true })
-
-  if (error) throw error
-  return data
+export async function getCategories() {
+  return many<Tables<'categories'>>(`SELECT * FROM public.categories ORDER BY name ASC`)
 }
 
-/**
- * Create a category. The id is generated here because the column has no default.
- */
-export async function createCategory(category: Inserts<'categories'>, client?: Client) {
-  const supabase = getClient(client)
-  const { data, error } = await supabase
-    .from('categories')
-    .insert({ id: nextId('CAT', 4), ...category })
-    .select()
-    .single()
-
-  if (error) throw error
-  return data
+export async function createCategory(category: Inserts<'categories'>) {
+  const id = nextId('CAT', 4)
+  return one<Tables<'categories'>>(
+    `INSERT INTO public.categories (id, name, description) VALUES ($1,$2,$3) RETURNING *`,
+    [id, category.name, category.description ?? null],
+  )
 }
 
-/**
- * Update a category
- */
-export async function updateCategory(id: string, updates: Updates<'categories'>, client?: Client) {
-  const supabase = getClient(client)
-  const { data, error } = await supabase
-    .from('categories')
-    .update({ ...updates, updated_at: new Date().toISOString() })
-    .eq('id', id)
-    .select()
-    .single()
-
-  if (error) throw error
-  return data
+export async function updateCategory(id: string, updates: Updates<'categories'>) {
+  const data = { ...updates, updated_at: new Date().toISOString() }
+  const { sql, values } = setClauses(data as Row)
+  return one<Tables<'categories'>>(`UPDATE public.categories SET ${sql} WHERE id = $${values.length + 1} RETURNING *`, [...values, id])
 }
 
-/**
- * Delete a category. Fails if any inventory item still references it (FK), and
- * that Postgres error is surfaced to the caller.
- */
-export async function deleteCategory(id: string, client?: Client) {
-  const supabase = getClient(client)
-  const { error } = await supabase.from('categories').delete().eq('id', id)
-
-  if (error) throw error
+export async function deleteCategory(id: string) {
+  await exec(`DELETE FROM public.categories WHERE id = $1`, [id])
   return true
 }
 
-/**
- * Fetch all warehouses / store locations
- */
-export async function getWarehouses(client?: Client) {
-  const supabase = getClient(client)
-  const { data, error } = await supabase
-    .from('warehouses')
-    .select('*')
-    .order('name', { ascending: true })
-
-  if (error) throw error
-  return data
+export async function getWarehouses() {
+  return many<Tables<'warehouses'>>(`SELECT * FROM public.warehouses ORDER BY name ASC`)
 }
 
-/**
- * Fetch all suppliers
- */
-export async function getSuppliers(client?: Client) {
-  const supabase = getClient(client)
-  const { data, error } = await supabase
-    .from('suppliers')
-    .select('*')
-    .order('company', { ascending: true })
-
-  if (error) throw error
-  return data
+export async function getSuppliers() {
+  return many<Tables<'suppliers'>>(`SELECT * FROM public.suppliers ORDER BY company ASC`)
 }
 
-/**
- * Create a supplier. The id is generated here because the column has no default.
- */
-export async function createSupplier(supplier: Inserts<'suppliers'>, client?: Client) {
-  const supabase = getClient(client)
-  const { data, error } = await supabase
-    .from('suppliers')
-    .insert({ id: nextId('SUP', 4), ...supplier })
-    .select()
-    .single()
-
-  if (error) throw error
-  return data
+export async function createSupplier(supplier: Inserts<'suppliers'>) {
+  const id = nextId('SUP', 4)
+  return one<Tables<'suppliers'>>(
+    `INSERT INTO public.suppliers (id, company, contact, phone, email, address) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+    [id, supplier.company, supplier.contact ?? null, supplier.phone ?? null, supplier.email ?? null, supplier.address ?? null],
+  )
 }
 
-/**
- * Update a supplier
- */
-export async function updateSupplier(id: string, updates: Updates<'suppliers'>, client?: Client) {
-  const supabase = getClient(client)
-  const { data, error } = await supabase
-    .from('suppliers')
-    .update({ ...updates, updated_at: new Date().toISOString() })
-    .eq('id', id)
-    .select()
-    .single()
-
-  if (error) throw error
-  return data
+export async function updateSupplier(id: string, updates: Updates<'suppliers'>) {
+  const data = { ...updates, updated_at: new Date().toISOString() }
+  const { sql, values } = setClauses(data as Row)
+  return one<Tables<'suppliers'>>(`UPDATE public.suppliers SET ${sql} WHERE id = $${values.length + 1} RETURNING *`, [...values, id])
 }
 
-/**
- * Delete a supplier. Fails if a purchase order or item still references it, and
- * that Postgres error is surfaced to the caller.
- */
-export async function deleteSupplier(id: string, client?: Client) {
-  const supabase = getClient(client)
-  const { error } = await supabase.from('suppliers').delete().eq('id', id)
-
-  if (error) throw error
+export async function deleteSupplier(id: string) {
+  await exec(`DELETE FROM public.suppliers WHERE id = $1`, [id])
   return true
 }
 
-/**
- * Fetch requisitions / requests
- */
-export async function getRequests(client?: Client) {
-  const supabase = getClient(client)
-  const { data, error } = await supabase
-    .from('requests')
-    .select('*')
-    .order('date', { ascending: false })
-
-  if (error) throw error
-  return data
+export async function getRequests() {
+  return many<Tables<'requests'>>(`SELECT * FROM public.requests ORDER BY date DESC`)
 }
 
-/**
- * Next free barcode for a new item.
- *
- * The item form does not ask for a barcode, so the create path calls this
- * instead. Barcodes are `SCH` plus a zero-padded number, which keeps them in
- * numeric order lexically, so one descending read finds the top one. Two
- * concurrent creates can still collide on the unique constraint; the loser
- * gets the Postgres error surfaced by `createItem` and can retry.
- */
-export async function nextBarcode(client?: Client): Promise<string> {
-  const supabase = getClient(client)
-  const { data, error } = await supabase
-    .from('items')
-    .select('barcode')
-    .like('barcode', 'SCH%')
-    .order('barcode', { ascending: false })
-    .limit(1)
+export type DashboardItem = Pick<
+  Tables<'items'>,
+  'id' | 'name' | 'barcode' | 'unit' | 'qty' | 'min_qty' | 'cost' | 'price' | 'status'
+>
 
-  if (error) throw error
+export type DashboardRequest = Pick<
+  Tables<'requests'>,
+  'id' | 'dept' | 'item_name' | 'qty' | 'date' | 'requested_by' | 'status'
+>
 
-  const top = data?.[0]?.barcode ?? ''
+export type DashboardPurchase = Pick<
+  Tables<'purchases'>,
+  'id' | 'date' | 'invoice' | 'total' | 'status'
+> & { supplier: { company: string } | null }
+
+export async function getDashboardData() {
+  const [items, requests, purchases] = await Promise.all([
+    many<Row>(`SELECT id, name, barcode, unit, qty, min_qty, cost, price, status FROM public.items ORDER BY name ASC`),
+    many<Row>(`SELECT id, dept, item_name, qty, date, requested_by, status FROM public.requests ORDER BY date DESC`),
+    many<Row>(`SELECT p.id, p.date, p.invoice, p.total, p.status,
+      CASE WHEN s.id IS NULL THEN NULL ELSE jsonb_build_object('company', s.company) END AS supplier
+      FROM public.purchases p LEFT JOIN public.suppliers s ON s.id = p.supplier_id ORDER BY p.date DESC`),
+  ])
+  return {
+    items: normalizeRows(items) as unknown as DashboardItem[],
+    requests: normalizeRows(requests) as unknown as DashboardRequest[],
+    purchases: normalizeRows(purchases) as unknown as DashboardPurchase[],
+  }
+}
+
+export async function nextBarcode(): Promise<string> {
+  const rows = await many<{ barcode: string }>(`SELECT barcode FROM public.items WHERE barcode LIKE 'SCH%' ORDER BY barcode DESC LIMIT 1`)
+  const top = rows[0]?.barcode ?? ''
   const highest = Number.parseInt(top.slice(3), 10)
   const next = Number.isNaN(highest) ? 1 : highest + 1
   return `SCH${String(next).padStart(6, '0')}`
 }
 
-/**
- * Create a new inventory item
- */
-export async function createItem(item: Inserts<'items'>, client?: Client) {
-  const supabase = getClient(client)
-  const { data, error } = await supabase
-    .from('items')
-    .insert(item)
-    .select()
-    .single()
-
-  if (error) throw error
-  return data
+export async function createItem(item: Inserts<'items'>) {
+  const r = item as Record<string, unknown>
+  return normalizeRow(await one<Row>(
+    `INSERT INTO public.items (barcode,name,category_id,brand,model,description,serial_number,unit,cost,price,min_qty,qty,warehouse_id,supplier_id,department_location,location,purchase_date,remark,status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
+    [r.barcode,r.name,r.category_id ?? null,r.brand ?? null,r.model ?? null,r.description ?? null,r.serial_number ?? null,r.unit ?? 'Pc',r.cost ?? 0,r.price ?? 0,r.min_qty ?? 0,r.qty ?? 0,r.warehouse_id ?? null,r.supplier_id ?? null,r.department_location ?? null,r.location ?? null,r.purchase_date ?? null,r.remark ?? null,r.status ?? 'Active'],
+  ))
 }
 
-/**
- * Update an existing inventory item
- */
-export async function updateItem(id: string, updates: Updates<'items'>, client?: Client) {
-  const supabase = getClient(client)
-  const { data, error } = await supabase
-    .from('items')
-    .update({ ...updates, updated_at: new Date().toISOString() })
-    .eq('id', id)
-    .select()
-    .single()
-
-  if (error) throw error
-  return data
+export async function updateItem(id: string, updates: Updates<'items'>) {
+  const data = { ...updates, updated_at: new Date().toISOString() } as Row
+  const { sql, values } = setClauses(data)
+  return normalizeRow(await one<Row>(`UPDATE public.items SET ${sql} WHERE id = $${values.length + 1} RETURNING *`, [...values, id]))
 }
 
-/**
- * Delete an inventory item
- */
-export async function deleteItem(id: string, client?: Client) {
-  const supabase = getClient(client)
-  const { error } = await supabase
-    .from('items')
-    .delete()
-    .eq('id', id)
-
-  if (error) throw error
+export async function deleteItem(id: string) {
+  await exec(`DELETE FROM public.items WHERE id = $1`, [id])
   return true
 }
 
-/**
- * Fetch all departments
- */
-export async function getDepartments(client?: Client) {
-  const supabase = getClient(client)
-  const { data, error } = await supabase
-    .from('departments')
-    .select('*')
-    .order('name', { ascending: true })
-
-  if (error) throw error
-  return data
+export async function getDepartments() {
+  return many<Tables<'departments'>>(`SELECT * FROM public.departments ORDER BY name ASC`)
 }
 
-/**
- * Create a department. The id is generated here because the column has no default.
- */
-export async function createDepartment(department: Inserts<'departments'>, client?: Client) {
-  const supabase = getClient(client)
-  const { data, error } = await supabase
-    .from('departments')
-    .insert({ id: nextId('DEP', 4), ...department })
-    .select()
-    .single()
-
-  if (error) throw error
-  return data
+export async function createDepartment(department: Inserts<'departments'>) {
+  const id = nextId('DEP', 4)
+  return one<Tables<'departments'>>(`INSERT INTO public.departments (id,name,head) VALUES ($1,$2,$3) RETURNING *`, [id, department.name, department.head ?? null])
 }
 
-/**
- * Update a department
- */
-export async function updateDepartment(id: string, updates: Updates<'departments'>, client?: Client) {
-  const supabase = getClient(client)
-  const { data, error } = await supabase
-    .from('departments')
-    .update({ ...updates, updated_at: new Date().toISOString() })
-    .eq('id', id)
-    .select()
-    .single()
-
-  if (error) throw error
-  return data
+export async function updateDepartment(id: string, updates: Updates<'departments'>) {
+  const data = { ...updates, updated_at: new Date().toISOString() } as Row
+  const { sql, values } = setClauses(data)
+  return one<Tables<'departments'>>(`UPDATE public.departments SET ${sql} WHERE id = $${values.length + 1} RETURNING *`, [...values, id])
 }
 
-/**
- * Delete a department. Requests store the department by name, not id, so there is
- * no foreign key to block this.
- */
-export async function deleteDepartment(id: string, client?: Client) {
-  const supabase = getClient(client)
-  const { error } = await supabase.from('departments').delete().eq('id', id)
-
-  if (error) throw error
+export async function deleteDepartment(id: string) {
+  await exec(`DELETE FROM public.departments WHERE id = $1`, [id])
   return true
 }
 
-/**
- * Fetch purchase orders
- */
-export async function getPurchases(client?: Client) {
-  const supabase = getClient(client)
-  const { data, error } = await supabase
-    .from('purchases')
-    .select(`
-      *,
-      supplier:suppliers(*)
-    `)
-    .order('date', { ascending: false })
-
-  if (error) throw error
-  return data
+export async function getPurchases() {
+  const rows = await many<Row>(
+    `SELECT p.*, CASE WHEN s.id IS NULL THEN NULL ELSE jsonb_build_object('id',s.id,'company',s.company,'contact',s.contact,'phone',s.phone,'email',s.email,'address',s.address,'created_at',s.created_at,'updated_at',s.updated_at) END AS supplier
+     FROM public.purchases p LEFT JOIN public.suppliers s ON s.id = p.supplier_id ORDER BY p.date DESC`,
+  )
+  return normalizeRows(rows)
 }
 
-/**
- * Create a purchase order
- */
-export async function createPurchase(purchase: Inserts<'purchases'>, client?: Client) {
-  const supabase = getClient(client)
+export async function createPurchase(purchase: Inserts<'purchases'>) {
   const year = new Date().getFullYear()
-  const { data, error } = await supabase
-    .from('purchases')
-    .insert({ id: nextId(`PO-${year}`, 4), ...purchase })
-    .select()
-    .single()
-
-  if (error) throw error
-  return data
+  const id = nextId(`PO-${year}`, 4)
+  const r = purchase as Record<string, unknown>
+  return normalizeRow(await one<Row>(
+    `INSERT INTO public.purchases (id,supplier_id,date,invoice,items_count,total,status) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    [id, r.supplier_id ?? null, r.date ?? new Date().toISOString().slice(0,10), r.invoice ?? null, r.items_count ?? 0, r.total ?? 0, r.status ?? 'Pending'],
+  ))
 }
 
-/**
- * Update a purchase order (e.g. change status)
- */
-export async function updatePurchase(id: string, updates: Updates<'purchases'>, client?: Client) {
-  const supabase = getClient(client)
-  const { data, error } = await supabase
-    .from('purchases')
-    .update(updates)
-    .eq('id', id)
-    .select()
-    .single()
-
-  if (error) throw error
-  return data
+export async function updatePurchase(id: string, updates: Updates<'purchases'>) {
+  const { sql, values } = setClauses(updates as Row)
+  return normalizeRow(await one<Row>(`UPDATE public.purchases SET ${sql} WHERE id = $${values.length + 1} RETURNING *`, [...values, id]))
 }
-
-/**
- * Fetch maintenance history records
- */
-export async function getMaintenance(client?: Client) {
-  const supabase = getClient(client)
-  const { data, error } = await supabase
-    .from('maintenance')
-    .select('*')
-    .order('date', { ascending: false })
-
-  if (error) throw error
-  if (!data) return []
-
-  // If live table still has the legacy schema (description column instead of brand/model/etc),
-  // parse the packaged metadata back into their respective fields so the UI displays them.
+export async function getMaintenance() {
+  const data = normalizeRows(await many<Row>(`SELECT * FROM public.maintenance ORDER BY date DESC`))
   return data.map((row) => {
     const raw = row as unknown as Record<string, unknown>
     if (raw.description && typeof raw.description === 'string' && !raw.brand && !raw.model && !raw.category) {
@@ -421,9 +282,7 @@ export async function getMaintenance(client?: Client) {
       for (const part of parts) {
         const colonIdx = part.indexOf(': ')
         if (colonIdx !== -1) {
-          const key = part.slice(0, colonIdx).trim()
-          const val = part.slice(colonIdx + 2).trim()
-          meta[key] = val
+          meta[part.slice(0, colonIdx).trim()] = part.slice(colonIdx + 2).trim()
         }
       }
       return {
@@ -443,328 +302,130 @@ export async function getMaintenance(client?: Client) {
   })
 }
 
-/**
- * Create a maintenance history record
- */
-export async function createMaintenance(record: Inserts<'maintenance'>, client?: Client) {
-  const supabase = getClient(client)
+export async function createMaintenance(record: Inserts<'maintenance'>) {
   const id = nextId('MNT', 5)
-
-  // Try standard insert with all expanded columns
-  const { data, error } = await supabase
-    .from('maintenance')
-    .insert({ id, ...record })
-    .select()
-    .single()
-
-  if (!error) return data
-
-  // If live database has not run the ALTER TABLE migration yet (missing 'brand' column),
-  // fall back to the live schema and pack the extra metadata into description so the record is not lost.
-  if (error.message?.includes("'brand'") || error.message?.includes('schema cache')) {
-    const details = [
-      record.brand && `Brand: ${record.brand}`,
-      record.model && `Model: ${record.model}`,
-      record.location && `Location: ${record.location}`,
-      record.serial_number && `Serial: ${record.serial_number}`,
-      record.category && `Category: ${record.category}`,
-      record.supplier_name && `Supplier: ${record.supplier_name}`,
-      record.department_name && `Department: ${record.department_name}`,
-      record.purchase_date && `Purchase Date: ${record.purchase_date}`,
-      record.remark && `Remark: ${record.remark}`,
-    ]
-      .filter(Boolean)
-      .join(' | ')
-
-    const fallbackRecord: Record<string, unknown> = {
-      id,
-      item_name: record.item_name,
-      date: record.date,
-      cost: record.cost,
-      status: record.status,
-      description: details || null,
+  const r = record as Record<string, unknown>
+  try {
+    return normalizeRow(await one<Row>(
+      `INSERT INTO public.maintenance (id,item_name,brand,model,location,serial_number,category,status,cost,purchase_date,supplier_name,department_name,date,remark)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+      [id,r.item_name,r.brand ?? null,r.model ?? null,r.location ?? null,r.serial_number ?? null,r.category ?? null,r.status ?? 'Completed',r.cost ?? 0,r.purchase_date ?? null,r.supplier_name ?? null,r.department_name ?? null,r.date ?? new Date().toISOString().slice(0,10),r.remark ?? null],
+    ))
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error)
+    if (msg.includes('"brand"') || msg.includes('schema cache')) {
+      const details = [
+        r.brand && `Brand: ${r.brand}`, r.model && `Model: ${r.model}`, r.location && `Location: ${r.location}`,
+        r.serial_number && `Serial: ${r.serial_number}`, r.category && `Category: ${r.category}`,
+        r.supplier_name && `Supplier: ${r.supplier_name}`, r.department_name && `Department: ${r.department_name}`,
+        r.purchase_date && `Purchase Date: ${r.purchase_date}`, r.remark && `Remark: ${r.remark}`,
+      ].filter(Boolean).join(' | ')
+      return normalizeRow(await one<Row>(
+        `INSERT INTO public.maintenance (id,item_name,date,cost,status,description) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+        [id,r.item_name,r.date ?? new Date().toISOString().slice(0,10),r.cost ?? 0,r.status ?? 'Completed',details || null],
+      ))
     }
-
-    const { data: fallbackData, error: fallbackError } = await supabase
-      .from('maintenance')
-      .insert(fallbackRecord as unknown as Inserts<'maintenance'>)
-      .select()
-      .single()
-
-    if (fallbackError) throw fallbackError
-    return fallbackData
+    throw error
   }
-
-  throw error
 }
 
-/**
- * Update a maintenance history record
- */
-export async function updateMaintenance(id: string, updates: Updates<'maintenance'>, client?: Client) {
-  const supabase = getClient(client)
-
-  // Try standard update with all expanded columns
-  const { data, error } = await supabase
-    .from('maintenance')
-    .update(updates)
-    .eq('id', id)
-    .select()
-    .single()
-
-  if (!error) return data
-
-  // If live database has not run the ALTER TABLE migration yet (missing 'brand' column),
-  // fall back to the live schema and pack the extra metadata into description.
-  if (error.message?.includes("'brand'") || error.message?.includes('schema cache')) {
-    const details = [
-      updates.brand && `Brand: ${updates.brand}`,
-      updates.model && `Model: ${updates.model}`,
-      updates.location && `Location: ${updates.location}`,
-      updates.serial_number && `Serial: ${updates.serial_number}`,
-      updates.category && `Category: ${updates.category}`,
-      updates.supplier_name && `Supplier: ${updates.supplier_name}`,
-      updates.department_name && `Department: ${updates.department_name}`,
-      updates.purchase_date && `Purchase Date: ${updates.purchase_date}`,
-      updates.remark && `Remark: ${updates.remark}`,
-    ]
-      .filter(Boolean)
-      .join(' | ')
-
-    const fallbackRecord: Record<string, unknown> = {}
-    if (updates.item_name !== undefined) fallbackRecord.item_name = updates.item_name
-    if (updates.date !== undefined) fallbackRecord.date = updates.date
-    if (updates.cost !== undefined) fallbackRecord.cost = updates.cost
-    if (updates.status !== undefined) fallbackRecord.status = updates.status
-    const hasExpandedFields = [
-      updates.brand,
-      updates.model,
-      updates.location,
-      updates.serial_number,
-      updates.category,
-      updates.supplier_name,
-      updates.department_name,
-      updates.purchase_date,
-      updates.remark,
-    ].some((v) => v !== undefined)
-
-    const rawUpdates = updates as Record<string, unknown>
-    if (hasExpandedFields) {
-      fallbackRecord.description = details || null
-    } else if (rawUpdates.description !== undefined) {
-      fallbackRecord.description = rawUpdates.description
+export async function updateMaintenance(id: string, updates: Updates<'maintenance'>) {
+  const r = updates as Record<string, unknown>
+  try {
+    const data = { ...updates } as Row
+    const { sql, values } = setClauses(data)
+    return normalizeRow(await one<Row>(`UPDATE public.maintenance SET ${sql} WHERE id = $${values.length + 1} RETURNING *`, [...values, id]))
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error)
+    if (msg.includes('"brand"') || msg.includes('schema cache')) {
+      const details = [
+        r.brand && `Brand: ${r.brand}`, r.model && `Model: ${r.model}`, r.location && `Location: ${r.location}`,
+        r.serial_number && `Serial: ${r.serial_number}`, r.category && `Category: ${r.category}`,
+        r.supplier_name && `Supplier: ${r.supplier_name}`, r.department_name && `Department: ${r.department_name}`,
+        r.purchase_date && `Purchase Date: ${r.purchase_date}`, r.remark && `Remark: ${r.remark}`,
+      ].filter(Boolean).join(' | ')
+      const fallback: Row = {}
+      for (const k of ['item_name','date','cost','status']) if (r[k] !== undefined) fallback[k] = r[k]
+      const hasExpanded = ['brand','model','location','serial_number','category','supplier_name','department_name','purchase_date','remark'].some((k) => r[k] !== undefined)
+      if (hasExpanded) fallback.description = details || null
+      const { sql, values } = setClauses(fallback)
+      return normalizeRow(await one<Row>(`UPDATE public.maintenance SET ${sql} WHERE id = $${values.length + 1} RETURNING *`, [...values, id]))
     }
-
-    const { data: fallbackData, error: fallbackError } = await supabase
-      .from('maintenance')
-      .update(fallbackRecord as unknown as Updates<'maintenance'>)
-      .eq('id', id)
-      .select()
-      .single()
-
-    if (fallbackError) throw fallbackError
-    return fallbackData
+    throw error
   }
-
-  throw error
 }
 
-/**
- * Delete a maintenance history record
- */
-export async function deleteMaintenance(id: string, client?: Client) {
-  const supabase = getClient(client)
-  const { error } = await supabase
-    .from('maintenance')
-    .delete()
-    .eq('id', id)
-
-  if (error) throw error
+export async function deleteMaintenance(id: string) {
+  await exec(`DELETE FROM public.maintenance WHERE id = $1`, [id])
   return true
 }
 
-/**
- * Fetch the single company/org configuration row (Settings). Returns null when
- * supabase/seed.sql has not run yet.
- */
-export async function getCompanySettings(client?: Client) {
-  const supabase = getClient(client)
-  const { data, error } = await supabase
-    .from('company_settings')
-    .select('*')
-    .eq('id', 1)
-    .maybeSingle()
-
-  if (error) throw error
-  return data
+export async function getCompanySettings() {
+  const rows = await many<Tables<'company_settings'>>(`SELECT * FROM public.company_settings WHERE id = 1 LIMIT 1`)
+  return rows[0] ?? null
 }
 
-/**
- * Save the company/org configuration row. Upserts on id 1, so the first save
- * creates the row and every subsequent save updates it.
- */
-export async function saveCompanySettings(settings: Updates<'company_settings'>, client?: Client) {
-  const supabase = getClient(client)
-  const { data, error } = await supabase
-    .from('company_settings')
-    .upsert({ id: 1, ...settings, updated_at: new Date().toISOString() })
-    .select()
-    .single()
-
-  if (error) throw error
-  return data
+export async function saveCompanySettings(settings: Updates<'company_settings'>) {
+  const r = settings as Record<string, unknown>
+  return one<Tables<'company_settings'>>(
+    `INSERT INTO public.company_settings (id,name,address,phone,email,logo_path,updated_at)
+     VALUES (1,$1,$2,$3,$4,$5, timezone('utc'::text, now()))
+     ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name,address=EXCLUDED.address,phone=EXCLUDED.phone,email=EXCLUDED.email,logo_path=EXCLUDED.logo_path,updated_at=EXCLUDED.updated_at
+     RETURNING *`,
+    [r.name ?? '', r.address ?? null, r.phone ?? null, r.email ?? null, r.logo_path ?? null],
+  )
 }
 
-/**
- * Upload a logo into the public `logos` bucket and return its object path for
- * `company_settings.logo_path`. Files are named by timestamp so a re-upload does
- * not collide or linger in a browser cache.
- */
-export async function uploadCompanyLogo(file: File, client?: Client) {
-  const supabase = getClient(client)
-  const extension = (file.name.match(/\.(\w+)$/)?.[1] ?? 'png').toLowerCase()
-  const path = `school-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${extension}`
-  const { error } = await supabase.storage.from('logos').upload(path, file, { upsert: true })
-  if (error) throw error
-  return path
+export async function uploadCompanyLogo(_file: File): Promise<string> { void _file;
+  // Storage bucket is Supabase-specific; keep app running on Neon without object storage.
+  throw new Error('Logo upload is not configured for Neon storage yet')
 }
 
-/**
- * Public URL for a logo object in the `logos` bucket. Cheap: getPublicUrl is
- * pure URL construction and never makes a network request.
- */
-export function companyLogoUrl(path: string | null): string | null {
-  if (!path) return null
-  return getClient().storage.from('logos').getPublicUrl(path).data.publicUrl
+
+export async function createRequest(request: Inserts<'requests'>) {
+  const id = nextId('REQ', 5)
+  const r = request as Record<string, unknown>
+  return normalizeRow(await one<Row>(
+    `INSERT INTO public.requests (id,dept,item_name,qty,date,requested_by,status) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    [id,r.dept,r.item_name,r.qty,r.date ?? new Date().toISOString().slice(0,10),r.requested_by,r.status ?? 'Pending'],
+  ))
 }
 
-/**
- * Create a requisition request
- */
-export async function createRequest(request: Inserts<'requests'>, client?: Client) {
-  const supabase = getClient(client)
-  const { data, error } = await supabase
-    .from('requests')
-    .insert({ id: nextId('REQ', 5), ...request })
-    .select()
-    .single()
-
-  if (error) throw error
-  return data
+export async function updateRequestStatus(id: string, status: string) {
+  return normalizeRow(await one<Row>(`UPDATE public.requests SET status = $1 WHERE id = $2 RETURNING *`, [status, id]))
 }
 
-/**
- * Change the status of a requisition request
- */
-export async function updateRequestStatus(id: string, status: string, client?: Client) {
-  const supabase = getClient(client)
-  const { data, error } = await supabase
-    .from('requests')
-    .update({ status })
-    .eq('id', id)
-    .select()
-    .single()
-
-  if (error) throw error
-  return data
-}
-
-/**
- * Verify a username/password pair against the `login_user` database function.
- * The function returns just `ok` and a display name; password hashes never
- * leave the database. The /login page calls this and, on `ok`, writes the
- * client-side signed-in flag that gates the (app) screens.
- *
- * Usernames are matched case-insensitively by resolving the stored spelling
- * from `list_login_users` when the straight attempt fails, so `Sin` can sign in
- * as `sin` even on a database whose `login_user` still compares exactly.
- */
-export async function loginUser(
-  username: string,
-  password: string,
-  client?: Client,
-): Promise<{ ok: boolean; display_name: string | null }> {
-  const supabase = getClient(client)
-  const attempt = async (name: string) => {
-    const { data, error } = await supabase
-      .rpc('login_user', { p_username: name, p_password: password })
-      .maybeSingle()
-
-    if (error) throw error
-    return { ok: data?.ok ?? false, display_name: data?.display_name ?? null }
-  }
-
-  const direct = await attempt(username)
+export async function loginUser(username: string, password: string): Promise<{ ok: boolean; display_name: string | null }> {
+  const rows = await many<{ ok: boolean; display_name: string | null }>(`SELECT ok, display_name FROM public.login_user($1,$2)`, [username, password])
+  const direct = rows[0] ?? { ok: false, display_name: null }
   if (direct.ok) return direct
-
-  let canonical: string | null = null
   try {
-    const users = await getLoginUsers(client)
+    const users = await getLoginUsers()
     const lower = username.toLowerCase()
-    canonical = users.find((u) => u.username.toLowerCase() === lower)?.username ?? null
-  } catch {
-    // A failed list call must not mask the credential answer below.
-  }
-
-  if (canonical && canonical !== username) return attempt(canonical)
+    const canonical = users.find((u) => u.username.toLowerCase() === lower)?.username ?? null
+    if (canonical && canonical !== username) {
+      const retry = await many<{ ok: boolean; display_name: string | null }>(`SELECT ok, display_name FROM public.login_user($1,$2)`, [canonical, password])
+      return retry[0] ?? direct
+    }
+  } catch {}
   return direct
 }
 
-export type LoginUserRow = {
-  username: string
-  display_name: string | null
-  created_at: string
+export type LoginUserRow = { username: string; display_name: string | null; created_at: string }
+
+export async function getLoginUsers(): Promise<LoginUserRow[]> {
+  return many<LoginUserRow>(`SELECT username, display_name, created_at FROM public.list_login_users()`)
 }
 
-/**
- * List the /login accounts (username, display name, created at) through the
- * `list_login_users` function. It never returns a password hash.
- */
-export async function getLoginUsers(client?: Client): Promise<LoginUserRow[]> {
-  const supabase = getClient(client)
-  const { data, error } = await supabase.rpc('list_login_users')
-
-  if (error) throw error
-  return data ?? []
-}
-
-/**
- * Create a /login account. The password is hashed inside the database by
- * `create_login_user` (bcrypt via pgcrypto); the plaintext is sent over the
- * request and never stored. Returns false when the username is taken or the
- * password is too short (< 4 characters).
- *
- * Usernames are stored lowercased so sign-in is case-insensitive and two
- * casings can never become separate accounts.
- */
-export async function createLoginUser(
-  username: string,
-  password: string,
-  displayName?: string,
-  client?: Client,
-): Promise<boolean> {
-  const supabase = getClient(client)
+export async function createLoginUser(username: string, password: string, displayName?: string): Promise<boolean> {
   const normalized = username.trim().toLowerCase()
-
-  const existing = await getLoginUsers(client)
+  const existing = await getLoginUsers()
   if (existing.some((u) => u.username.toLowerCase() === normalized)) return false
-
-  const { data, error } = await supabase.rpc('create_login_user', {
-    p_username: normalized,
-    p_password: password,
-    p_display_name: displayName?.trim() || null,
-  })
-
-  if (error) throw error
-  return data ?? false
+  const rows = await many<{ create_login_user: boolean }>(`SELECT public.create_login_user($1,$2,$3) AS create_login_user`, [normalized, password, displayName?.trim() || null])
+  return rows[0]?.create_login_user ?? false
 }
 
-/** Remove a /login account. Returns false if the username did not exist. */
-export async function deleteLoginUser(username: string, client?: Client): Promise<boolean> {
-  const supabase = getClient(client)
-  const { data, error } = await supabase.rpc('delete_login_user', { p_username: username })
-
-  if (error) throw error
-  return data ?? false
+export async function deleteLoginUser(username: string): Promise<boolean> {
+  const rows = await many<{ delete_login_user: boolean }>(`SELECT public.delete_login_user($1) AS delete_login_user`, [username])
+  return rows[0]?.delete_login_user ?? false
 }
-

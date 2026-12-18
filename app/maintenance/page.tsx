@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { getMaintenance, createMaintenance, updateMaintenance, deleteMaintenance } from '@/services/inventoryService'
 import type { Tables } from '@/types/database.types'
 import { errorMessage } from '@/utils/errors'
@@ -9,7 +9,7 @@ import { useAsyncData } from '@/hooks/useAsyncData'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { DataTable, type Column } from '@/components/DataTable'
 import { Modal } from '@/components/Modal'
-import { Button, Card, EmptyState, Field, Input, Notice, PageHeader, SegmentedStatus, StatusBadge, Textarea } from '@/components/ui'
+import { Button, Card, EmptyState, Field, Input, Notice, PageHeader, SegmentedStatus, Textarea } from '@/components/ui'
 
 type Row = Tables<'maintenance'>
 
@@ -47,8 +47,32 @@ export default function MaintenancePage() {
   const [form, setForm] = useState(emptyForm)
   const [formErrors, setFormErrors] = useState<ErrorMap>({})
   const [formError, setFormError] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
 
   const state = useAsyncData(getMaintenance)
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    const rows = state.data ?? []
+    if (!q) return rows
+    return rows.filter((r) =>
+      [
+        r.item_name,
+        r.brand,
+        r.model,
+        r.location,
+        r.serial_number,
+        r.category,
+        r.status,
+        r.supplier_name,
+        r.department_name,
+        r.remark,
+        r.date,
+        r.purchase_date,
+        String(r.cost),
+      ].some((value) => String(value ?? '').toLowerCase().includes(q)),
+    )
+  }, [state.data, query])
 
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }))
 
@@ -114,15 +138,6 @@ export default function MaintenancePage() {
     setEditing(row)
   }
 
-  function handleStatusClick(row: Row, newStatus: string) {
-    if (row.status.toLowerCase() === newStatus.toLowerCase()) {
-      openEdit(row)
-      return
-    }
-    // "On function update copy this row and edit the copy"
-    openCopy(row, newStatus)
-  }
-
   async function submit(forceAsCopy = false) {
     const cost = Number(form.cost)
     const errors: ErrorMap = {}
@@ -158,7 +173,7 @@ export default function MaintenancePage() {
       } else {
         await createMaintenance(payload)
         if (copyingFrom) {
-          setNotice(`Added ${payload.status} maintenance record for ${payload.item_name} (original history preserved)`)
+          setNotice(`Updated ${payload.item_name} — added a ${payload.status} maintenance record (original preserved)`)
           setCopyingFrom(null)
         } else if (editing && forceAsCopy) {
           setNotice(`Saved as new maintenance record for ${payload.item_name} (original history preserved)`)
@@ -199,26 +214,6 @@ export default function MaintenancePage() {
     { key: 'location', header: 'Location', render: (r) => r.location ?? <span className="text-zinc-400">—</span> },
     { key: 'serial_number', header: 'Serial Number', render: (r) => <span className="font-mono text-xs">{r.serial_number ?? <span className="font-sans text-zinc-400">—</span>}</span> },
     { key: 'category', header: 'Category Maintenance', render: (r) => r.category ?? <span className="text-zinc-400">—</span> },
-    {
-      key: 'status',
-      header: 'Status',
-      render: (r) => {
-        const isStandard = STATUSES.some((s) => s.toLowerCase() === r.status.toLowerCase())
-        return (
-          <div className="flex items-center gap-2">
-            <SegmentedStatus
-              size="sm"
-              options={STATUSES}
-              value={r.status}
-              onChange={(newStatus) => handleStatusClick(r, newStatus)}
-            />
-            {!isStandard && (
-              <StatusBadge status={r.status} />
-            )}
-          </div>
-        )
-      },
-    },
     { key: 'cost', header: 'Cost', render: (r) => <span className="tabular-nums">{formatMoney(r.cost)}</span> },
     { key: 'purchase_date', header: 'Date of Purchase', render: (r) => <span className="tabular-nums">{formatDate(r.purchase_date)}</span> },
     { key: 'supplier_name', header: 'Service Supplier', render: (r) => r.supplier_name ?? <span className="text-zinc-400">—</span> },
@@ -231,8 +226,8 @@ export default function MaintenancePage() {
       className: 'text-right',
       render: (r) => (
         <div className="flex justify-end gap-1">
-          <Button size="sm" onClick={() => { setError(null); openCopy(r) }} title="Copy this row and edit the copy">
-            Copy
+          <Button size="sm" onClick={() => { setError(null); openCopy(r) }} title="Update via copy: copy this row, edit the copy, keep the original">
+            Update
           </Button>
           <Button size="sm" onClick={() => { setError(null); openEdit(r) }}>
             Edit
@@ -260,13 +255,41 @@ export default function MaintenancePage() {
       {notice && <Notice className="mb-3">{notice}</Notice>}
       {error && <Notice tone="bad" className="mb-3">{error}</Notice>}
 
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <Input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search item, brand, serial number, supplier, remark…"
+            aria-label="Search maintenance records"
+          />
+        </div>
+        {query.trim() && (
+          <>
+            <span className="whitespace-nowrap text-xs text-zinc-500 dark:text-zinc-400">
+              {filtered.length} {filtered.length === 1 ? 'match' : 'matches'}
+            </span>
+            <Button size="sm" variant="secondary" onClick={() => setQuery('')}>
+              Clear
+            </Button>
+          </>
+        )}
+      </div>
+
       <Card>
         <AsyncBoundary loading={state.loading} error={state.error} errorCode={state.errorCode} onRetry={state.reload}>
           <DataTable
             columns={columns}
-            rows={state.data ?? []}
+            rows={filtered as unknown as Tables<"maintenance">[]}
             rowKey={(r) => r.id}
-            empty={<EmptyState title="No maintenance records" hint="Log servicing and repairs to keep an equipment history." />}
+            empty={
+              query.trim() ? (
+                <EmptyState title="No matching records" hint={`Nothing matches “${query.trim()}”.`} />
+              ) : (
+                <EmptyState title="No maintenance records" hint="Log servicing and repairs to keep an equipment history." />
+              )
+            }
           />
         </AsyncBoundary>
       </Card>
@@ -275,7 +298,7 @@ export default function MaintenancePage() {
         open={creating || editing !== null || copyingFrom !== null}
         title={
           copyingFrom
-            ? `Copy & Edit — ${copyingFrom.item_name} (${form.status})`
+            ? `Update via copy — ${copyingFrom.item_name} (${form.status})`
             : editing
             ? `Edit ${editing.item_name}`
             : 'New maintenance record'
@@ -292,14 +315,14 @@ export default function MaintenancePage() {
               </Button>
             )}
             <Button variant="primary" onClick={() => submit(false)} disabled={busy}>
-              {busy ? 'Saving…' : copyingFrom ? 'Save copy' : editing ? 'Update' : 'Add record'}
+              {busy ? 'Saving…' : copyingFrom ? 'Save update' : editing ? 'Update' : 'Add record'}
             </Button>
           </>
         }
       >
         {copyingFrom && (
           <div className="mb-3 rounded-md border border-purple-200 bg-purple-50 p-2.5 text-xs text-purple-900 dark:border-purple-800 dark:bg-purple-950/50 dark:text-purple-200">
-            Copying equipment details from <span className="font-semibold">{copyingFrom.item_name}</span> ({copyingFrom.status} maintenance). Edit the maintenance info below and click <strong>&ldquo;Save copy&rdquo;</strong> to add a new history entry while preserving the previous record.
+            Updating equipment details from <span className="font-semibold">{copyingFrom.item_name}</span> ({copyingFrom.status} maintenance). Edit the copy below and click <strong>&ldquo;Save update&rdquo;</strong> to add a new history entry while preserving the previous record.
           </div>
         )}
         {formError && <Notice tone="bad" className="mb-3">{formError}</Notice>}

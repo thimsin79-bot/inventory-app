@@ -21,6 +21,24 @@ the Vercel Git integration.
 > way in is the `login_user()` SECURITY DEFINER function (§3).
 > §3 describes the boundary; this file is the source of truth for it.
 
+> **UPDATE 2026-12-18 — data layer moved to Neon (read this first; it supersedes the Supabase
+> statements below wherever they conflict).** `services/inventoryService.ts` is now a `'use server'`
+> module (server actions) that queries **Neon Postgres** through `@neondatabase/serverless` using
+> `DATABASE_URL` (server-only, never `NEXT_PUBLIC_`). Client screens still import the same functions;
+> Next turns them into server-action calls, so the connection string never reaches the browser — keep it
+> that way: do not import the service's driver or read `DATABASE_URL` from client code, and every export
+> of that file must stay an `async` function (put sync helpers elsewhere, e.g. `lib/logo.ts`).
+> Schema and seed live in `neon/schema.sql` / `neon/seed.sql`; `app/api/neon-test` is the connectivity
+> diagnostic. Because queries run server-side with one connection string, **Supabase RLS no longer applies
+> to the app's data path** — the data is protected only by the server actions being the sole entry point;
+> there is still no per-user authorization. The sign-in gate is now `components/AuthGate.tsx` (client
+> component reading `lib/session.ts`, mounted in `app/(app)/layout.tsx` and `app/maintenance/layout.tsx`)
+> instead of the inline pre-paint script; it is still a UX gate only. `/maintenance` deliberately lives
+> outside the `(app)` group (full-width, own header) with the same gate. Logo upload is unavailable
+> (no Neon object storage). Supabase files (`lib/supabase/*`, `supabase/schema.sql`, `check:rls`) remain
+> for the legacy path and scripts; `SUPABASE_ACCESS_TOKEN` is still dead. `next.config.ts` sets
+> `allowedDevOrigins` for LAN dev access.
+
 ---
 
 ## 1. Stack & Environment
@@ -178,8 +196,7 @@ The live project holds none of those rows as of 2026-10-10: `npm run smoke` clea
 tables (77 rows at the time) and kept only the `company_settings` row. Re-run
 `supabase/seed.sql` to bring the sample data back.
 
-All reads and writes go through the **browser** Supabase client (`services/inventoryService.ts`)
-with the publishable key, which is exactly why the RLS policies target `anon`.
+All reads and writes go through server actions in `services/inventoryService.ts` against Neon (see the 2026-12-18 note at the top). The Supabase RLS description in §3 applies only to the legacy Supabase project.
 
 ---
 
