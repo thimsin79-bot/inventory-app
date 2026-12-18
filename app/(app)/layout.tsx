@@ -7,7 +7,7 @@ import { AuthGate } from '@/components/AuthGate'
 export default function AppLayout({ children }: { children: ReactNode }) {
   return (
     <AuthGate>
-      <div className="flex min-h-full flex-col lg:flex-row">
+      <div className="flex min-h-screen flex-col lg:flex-row">
         <LandingRedirect />
         <aside className="border-b border-zinc-200 bg-zinc-50/60 print:hidden dark:border-zinc-800 dark:bg-zinc-900/40 lg:w-60 lg:shrink-0 lg:border-r lg:border-b-0">
           <div className="flex h-full flex-col px-4 py-4">
