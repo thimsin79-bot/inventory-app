@@ -1,8 +1,9 @@
 'use client'
 
 import { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { Button } from './ui'
+import { Button, Select } from './ui'
 import { usePreferences } from '@/components/PreferencesProvider'
+import { PAGE_SIZE_OPTIONS } from '@/lib/preferences'
 
 // The row-actions column pins to the right edge so Edit / Delete stay reachable
 // when a wide table scrolls sideways inside its container (tablet / laptop widths).
@@ -25,6 +26,20 @@ export type Column<T> = {
  * from the user's browser preference (Settings → rows per page); the pager only
  * renders when a table overflows it.
  */
+// Page numbers to show: always first and last, a window around the current page,
+// and '…' where pages are skipped.
+function pageItems(current: number, count: number): (number | 'gap-start' | 'gap-end')[] {
+  if (count <= 7) return Array.from({ length: count }, (_, i) => i)
+  const items: (number | 'gap-start' | 'gap-end')[] = [0]
+  const from = Math.max(1, current - 1)
+  const to = Math.min(count - 2, current + 1)
+  if (from > 1) items.push('gap-start')
+  for (let i = from; i <= to; i++) items.push(i)
+  if (to < count - 2) items.push('gap-end')
+  items.push(count - 1)
+  return items
+}
+
 export function DataTable<T>({
   columns,
   rows,
@@ -65,7 +80,7 @@ export function DataTable<T>({
       : {}
   const clickable = onRowClick ? 'cursor-pointer' : ''
 
-  const { preferences } = usePreferences()
+  const { preferences, update } = usePreferences()
   const pageSize = preferences.pageSize
 
   // Reset to the first page when the data or page size changes. This is the
@@ -146,22 +161,61 @@ export function DataTable<T>({
           </div>
         ))}
       </div>
-      {!showAll && rows.length > pageSize && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 px-4 py-2.5 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-          <span>
-            Showing {start + 1}–{Math.min(start + pageSize, rows.length)} of {rows.length}
-          </span>
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="secondary" onClick={() => setPageState((p) => ({ ...p, page: Math.max(0, p.page - 1) }))} disabled={safePage === 0}>
+      {!showAll && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 px-4 py-2.5 text-xs text-zinc-500 print:hidden dark:border-zinc-800 dark:text-zinc-400">
+          <div className="flex flex-wrap items-center gap-3">
+            <span>
+              {rows.length === 0 ? 'Showing 0 of 0' : `Showing ${start + 1}–${Math.min(start + pageSize, rows.length)} of ${rows.length}`}
+            </span>
+            <label className="flex items-center gap-1.5">
+              <span>Rows per page</span>
+              <Select
+                value={pageSize}
+                onChange={(e) => update({ pageSize: Number(e.target.value) })}
+                aria-label="Rows per page"
+                className="!w-auto !py-1 text-xs"
+              >
+                {PAGE_SIZE_OPTIONS.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          </div>
+          <nav className="flex flex-wrap items-center gap-1" aria-label="Pagination">
+            <Button size="sm" variant="secondary" onClick={() => setPageState((p) => ({ ...p, page: 0 }))} disabled={safePage === 0} aria-label="First page">
+              «
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setPageState((p) => ({ ...p, page: Math.max(0, safePage - 1) }))} disabled={safePage === 0}>
               Previous
             </Button>
-            <span>
-              Page {safePage + 1} of {pageCount}
-            </span>
-            <Button size="sm" variant="secondary" onClick={() => setPageState((p) => ({ ...p, page: Math.min(pageCount - 1, p.page + 1) }))} disabled={safePage >= pageCount - 1}>
+            {pageItems(safePage, pageCount).map((it) =>
+              typeof it === 'number' ? (
+                <Button
+                  key={it}
+                  size="sm"
+                  variant={it === safePage ? 'primary' : 'secondary'}
+                  onClick={() => setPageState((p) => ({ ...p, page: it }))}
+                  aria-label={`Page ${it + 1}`}
+                  aria-current={it === safePage ? 'page' : undefined}
+                  className="min-w-7"
+                >
+                  {it + 1}
+                </Button>
+              ) : (
+                <span key={it} className="px-1">
+                  …
+                </span>
+              ),
+            )}
+            <Button size="sm" variant="secondary" onClick={() => setPageState((p) => ({ ...p, page: Math.min(pageCount - 1, safePage + 1) }))} disabled={safePage >= pageCount - 1}>
               Next
             </Button>
-          </div>
+            <Button size="sm" variant="secondary" onClick={() => setPageState((p) => ({ ...p, page: pageCount - 1 }))} disabled={safePage >= pageCount - 1} aria-label="Last page">
+              »
+            </Button>
+          </nav>
         </div>
       )}
     </div>

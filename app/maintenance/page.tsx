@@ -242,36 +242,34 @@ export default function MaintenancePage() {
         title="Maintenance History"
         description="Servicing and repair log for equipment across the school."
         actions={
-          <Button variant="primary" onClick={openCreate}>
-            New record
-          </Button>
+          <>
+            <Input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search item, brand, serial, supplier…"
+              aria-label="Search maintenance records"
+              className="sm:w-80"
+            />
+            {query.trim() && (
+              <>
+                <span className="whitespace-nowrap text-xs text-zinc-500 dark:text-zinc-400">
+                  {filtered.length} {filtered.length === 1 ? 'match' : 'matches'}
+                </span>
+                <Button size="sm" variant="secondary" onClick={() => setQuery('')}>
+                  Clear
+                </Button>
+              </>
+            )}
+            <Button variant="primary" onClick={openCreate}>
+              New record
+            </Button>
+          </>
         }
       />
 
       {notice && <Notice className="mb-3">{notice}</Notice>}
       {error && <Notice tone="bad" className="mb-3">{error}</Notice>}
-
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <Input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search item, brand, serial number, supplier, remark…"
-            aria-label="Search maintenance records"
-          />
-        </div>
-        {query.trim() && (
-          <>
-            <span className="whitespace-nowrap text-xs text-zinc-500 dark:text-zinc-400">
-              {filtered.length} {filtered.length === 1 ? 'match' : 'matches'}
-            </span>
-            <Button size="sm" variant="secondary" onClick={() => setQuery('')}>
-              Clear
-            </Button>
-          </>
-        )}
-      </div>
 
       <Card>
         <AsyncBoundary loading={state.loading} error={state.error} errorCode={state.errorCode} onRetry={state.reload}>
@@ -326,6 +324,7 @@ export default function MaintenancePage() {
       </Modal>
 
       <Modal
+        size="wide"
         open={creating || editing !== null || copyingFrom !== null}
         title={
           copyingFrom
@@ -357,7 +356,7 @@ export default function MaintenancePage() {
           </div>
         )}
         {formError && <Notice tone="bad" className="mb-3">{formError}</Notice>}
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Field label="Item" htmlFor="mt-item" required error={formErrors.item_name} className="sm:col-span-2">
             <Input id="mt-item" value={form.item_name} onChange={(e) => set({ item_name: e.target.value })} />
           </Field>
@@ -400,7 +399,7 @@ export default function MaintenancePage() {
           <Field label="Date Maintenance" htmlFor="mt-date" required error={formErrors.date}>
             <Input id="mt-date" type="date" value={form.date} onChange={(e) => set({ date: e.target.value })} />
           </Field>
-          <Field label="User Remark" htmlFor="mt-remark" className="sm:col-span-2">
+          <Field label="User Remark" htmlFor="mt-remark" className="sm:col-span-2 lg:col-span-3">
             <Textarea id="mt-remark" value={form.remark} onChange={(e) => set({ remark: e.target.value })} placeholder="Notes from the user…" />
           </Field>
         </div>
