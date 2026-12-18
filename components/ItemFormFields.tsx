@@ -113,7 +113,7 @@ export function ItemFormFields({
     onChange({ ...form, [key]: value })
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <Field label="Item Name" error={errors.name} htmlFor="item-name" required>
         <Input id="item-name" value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="Whiteboard Marker" />
       </Field>
@@ -133,14 +133,7 @@ export function ItemFormFields({
       <Field label="Model" htmlFor="item-model">
         <Input id="item-model" value={form.model} onChange={(e) => set('model', e.target.value)} placeholder="Optional" />
       </Field>
-      <Field label="Description" htmlFor="item-description">
-        <Textarea
-          id="item-description"
-          value={form.description}
-          onChange={(e) => set('description', e.target.value)}
-          placeholder="What this item is"
-        />
-      </Field>
+      
       <Field label="Serial Number" htmlFor="item-serial">
         <Input id="item-serial" value={form.serial_number} onChange={(e) => set('serial_number', e.target.value)} placeholder="Optional" />
       </Field>
@@ -184,7 +177,16 @@ export function ItemFormFields({
           placeholder="e.g. Room B2, 2nd floor"
         />
       </Field>
-      <Field label="User Remark" htmlFor="item-remark">
+      
+      <Field className="sm:col-span-2" label="Description" htmlFor="item-description">
+        <Textarea
+          id="item-description"
+          value={form.description}
+          onChange={(e) => set('description', e.target.value)}
+          placeholder="What this item is"
+        />
+      </Field>
+      <Field className="sm:col-span-2" label="User Remark" htmlFor="item-remark">
         <Textarea
           id="item-remark"
           value={form.remark}

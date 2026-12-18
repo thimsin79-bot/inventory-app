@@ -369,6 +369,7 @@ export default function InventoryPage() {
       <Modal
         open={creating || editing !== null}
         title={editing ? `Edit ${editing.name}` : 'New inventory item'}
+        size="wide"
         onClose={() => {
           setCreating(false)
           setEditing(null)

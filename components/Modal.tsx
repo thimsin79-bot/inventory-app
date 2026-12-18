@@ -9,12 +9,15 @@ export function Modal({
   onClose,
   children,
   footer,
+  size = 'md',
 }: {
   open: boolean
   title: string
   onClose: () => void
   children: ReactNode
   footer?: ReactNode
+  /** 'md' = narrow dialog; 'wide' = landscape dialog for multi-column forms */
+  size?: 'md' | 'wide'
 }) {
   useEffect(() => {
     if (!open) return
@@ -36,7 +39,7 @@ export function Modal({
       onClick={onClose}
     >
       <div
-        className="my-8 w-full max-w-lg rounded-lg border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-zinc-900"
+        className={`my-8 w-full ${size === 'wide' ? 'max-w-5xl' : 'max-w-lg'} rounded-lg border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-zinc-900`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
