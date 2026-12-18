@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { Button } from './ui'
 import { usePreferences } from '@/components/PreferencesProvider'
 
@@ -31,13 +31,37 @@ export function DataTable<T>({
   rowKey,
   empty,
   rowClassName,
+  onRowClick,
 }: {
   columns: Column<T>[]
   rows: T[]
   rowKey: (row: T) => string
   empty?: ReactNode
   rowClassName?: (row: T) => string
+  /** Makes each row clickable (e.g. open a detail view). Clicks on buttons, links and form controls are ignored. */
+  onRowClick?: (row: T) => void
 }) {
+  const rowProps = (row: T) =>
+    onRowClick
+      ? {
+          onClick: (e: MouseEvent<HTMLElement>) => {
+            const target = e.target as HTMLElement
+            // Portalled menus bubble through React but are not inside the row's DOM.
+            if (!e.currentTarget.contains(target)) return
+            if (target.closest('button, a, input, select, textarea, label, [role=menu]')) return
+            onRowClick(row)
+          },
+          onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
+            if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+              e.preventDefault()
+              onRowClick(row)
+            }
+          },
+          tabIndex: 0,
+        }
+      : {}
+  const clickable = onRowClick ? 'cursor-pointer' : ''
+
   const { preferences } = usePreferences()
   const pageSize = preferences.pageSize
 
@@ -78,7 +102,8 @@ export function DataTable<T>({
             {visible.map((row) => (
               <tr
                 key={rowKey(row)}
-                className={`border-b border-zinc-100 last:border-0 hover:bg-zinc-50 dark:border-zinc-800/60 dark:hover:bg-zinc-800/40 ${
+                {...rowProps(row)}
+                className={`border-b border-zinc-100 last:border-0 hover:bg-zinc-50 dark:border-zinc-800/60 dark:hover:bg-zinc-800/40 ${clickable} ${
                   rowClassName?.(row) ?? ''
                 }`}
               >
@@ -99,7 +124,8 @@ export function DataTable<T>({
         {visible.map((row) => (
           <div
             key={rowKey(row)}
-            className={`rounded-lg border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900 ${rowClassName?.(row) ?? ''}`}
+            {...rowProps(row)}
+            className={`rounded-lg border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900 ${clickable} ${rowClassName?.(row) ?? ''}`}
           >
             <dl>
               {columns.map((c) => (

@@ -18,6 +18,7 @@ import { useAsyncData } from '@/hooks/useAsyncData'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { DataTable, type Column } from '@/components/DataTable'
 import { Modal } from '@/components/Modal'
+import { ItemDetails } from '@/components/ItemDetails'
 import { RowActions } from '@/components/RowActions'
 import { Button, Card, EmptyState, Field, Input, Notice, PageHeader, Select, Badge, SegmentedStatus, Textarea } from '@/components/ui'
 import {
@@ -58,6 +59,7 @@ export default function InventoryPage() {
   const [editing, setEditing] = useState<ItemRow | null>(null)
   const [creating, setCreating] = useState(false)
   const [deleting, setDeleting] = useState<ItemRow | null>(null)
+  const [viewing, setViewing] = useState<ItemRow | null>(null)
   const [moving, setMoving] = useState<ItemRow | null>(null)
   const [maintaining, setMaintaining] = useState<ItemRow | null>(null)
   const [form, setForm] = useState<ItemFormState>(EMPTY_ITEM)
@@ -290,6 +292,7 @@ export default function InventoryPage() {
     render: (r) => (
       <RowActions
         actions={[
+          { label: 'View', onSelect: () => setViewing(r) },
           { label: 'Maintain', onSelect: () => openMaintain(r) },
           { label: 'Move', onSelect: () => setMoving(r) },
           { label: 'Edit', onSelect: () => openEdit(r) },
@@ -355,6 +358,7 @@ export default function InventoryPage() {
             columns={columns}
             rows={items.data ?? []}
             rowKey={(r) => r.id}
+            onRowClick={(r) => setViewing(r)}
             rowClassName={(r) => (r.qty <= r.min_qty ? 'bg-amber-50/50 dark:bg-amber-950/20' : '')}
             empty={
               <EmptyState
@@ -399,6 +403,33 @@ export default function InventoryPage() {
           categories={categoriesData}
           suppliers={suppliersData}
         />
+      </Modal>
+
+      <Modal
+        open={viewing !== null}
+        title={viewing ? `View item — ${viewing.name}` : 'View item'}
+        size="wide"
+        onClose={() => setViewing(null)}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setViewing(null)}>
+              Close
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                if (!viewing) return
+                const item = viewing
+                setViewing(null)
+                openEdit(item)
+              }}
+            >
+              Edit
+            </Button>
+          </>
+        }
+      >
+        {viewing && <ItemDetails item={viewing} />}
       </Modal>
 
       <Modal
