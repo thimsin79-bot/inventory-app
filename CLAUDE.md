@@ -39,6 +39,20 @@ the Vercel Git integration.
 > for the legacy path and scripts; `SUPABASE_ACCESS_TOKEN` is still dead. `next.config.ts` sets
 > `allowedDevOrigins` for LAN dev access.
 
+> **UPDATE 2026-12-18 (later) — the app is a single page.** All 14 screens live in `screens/*.tsx` and
+> render on one route, `/` (`app/(app)/page.tsx` → `components/Workspace.tsx`). The current screen is the URL
+> **hash** (`/#inventory`, ids in `lib/screens.ts`); the sidebar (`components/Nav.tsx`) uses plain `<a href="/#id">`
+> anchors (use `hrefFor(id)`, never `next/link`, for in-app screen links — Link's pushState does not fire
+> `hashchange`). A screen mounts on first visit and then **stays mounted (hidden)**, so switching is instant and
+> keeps its state; `useAsyncData` refetches quietly when a screen becomes visible again
+> (`lib/screenActivity.ts`), and `Workspace` preloads the other screens one by one after ~1.5s. Old paths
+> (`/inventory`, `/maintenance` …) redirect to `/#id` in `next.config.ts`. `/login`, `/realtime-demo` and the API
+> routes are still separate routes. New screen → add `screens/<id>.tsx`, an id in `lib/screens.ts`, an entry in
+> `Workspace`'s `SCREENS` map and `Nav`'s `LINKS`, and a path in `next.config.ts`. The landing-page preference
+> still stores paths (`/inventory`); `screenFromPath` maps them. Because several screens are mounted at once,
+> never give an always-rendered element a fixed `id` that another screen also uses (modal fields are fine: they
+> render only while open). `app/maintenance/` and `LandingRedirect` are gone.
+
 ---
 
 ## 1. Stack & Environment

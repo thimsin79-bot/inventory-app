@@ -215,7 +215,7 @@ export default function MaintenancePage() {
     { key: 'supplier_name', header: 'Service Supplier', render: (r) => r.supplier_name ?? <span className="text-zinc-400">—</span> },
     { key: 'department_name', header: 'Department', render: (r) => r.department_name ?? <span className="text-zinc-400">—</span> },
     { key: 'date', header: 'Date Maintenance', render: (r) => <span className="tabular-nums">{formatDate(r.date)}</span> },
-    { key: 'remark', header: 'User Remark', render: (r) => r.remark ?? <span className="text-zinc-400">—</span> },
+    { key: 'remark', header: 'User', render: (r) => r.remark ?? <span className="text-zinc-400">—</span> },
     {
       key: 'actions',
       header: '',

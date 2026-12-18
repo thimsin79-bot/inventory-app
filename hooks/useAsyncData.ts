@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useScreenActive } from '@/lib/screenActivity'
 import { errorCode, errorMessage } from '@/utils/errors'
 
 type Result<T> = {
@@ -53,6 +54,15 @@ export function useAsyncData<T>(loader: () => Promise<T>): State<T> {
   }, [loader, nonce])
 
   const reload = useCallback(() => setNonce((n) => n + 1), [])
+
+  // Screens stay mounted after the first visit. When one becomes visible again,
+  // refetch in the background: the old data stays on screen until it settles.
+  const active = useScreenActive()
+  const wasActive = useRef(active)
+  useEffect(() => {
+    if (active && !wasActive.current) reload()
+    wasActive.current = active
+  }, [active, reload])
 
   return { ...result, reload }
 }

@@ -299,7 +299,7 @@ export default function InventoryPage() {
     },
     {
       key: 'remark',
-      header: 'User Remark',
+      header: 'User',
       render: (r) =>
         r.remark ? (
           <span title={r.remark} className="block max-w-56 truncate text-zinc-600 dark:text-zinc-300">

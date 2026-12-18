@@ -1,9 +1,9 @@
 'use client'
 
-import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useState, type ReactNode } from 'react'
 import { clearSession } from '@/lib/session'
+import { hrefFor, useCurrentScreen, type ScreenId } from '@/lib/screens'
 
 const ICONS: Record<string, ReactNode> = {
   dashboard: (
@@ -113,30 +113,33 @@ const ICONS: Record<string, ReactNode> = {
   ),
 }
 
-const LINKS: { href: string; label: string; icon: keyof typeof ICONS }[] = [
-  { href: '/', label: 'Dashboard', icon: 'dashboard' },
-  { href: '/inventory', label: 'Inventory', icon: 'inventory' },
-  { href: '/stock-in', label: 'Stock In', icon: 'stockIn' },
-  { href: '/stock-out', label: 'Stock Out', icon: 'stockOut' },
-  { href: '/purchases', label: 'Purchases', icon: 'purchases' },
-  { href: '/requests', label: 'Requests', icon: 'requests' },
-  { href: '/maintenance', label: 'Maintenance', icon: 'maintenance' },
-  { href: '/reports', label: 'Reports', icon: 'reports' },
-  { href: '/import-export', label: 'Import / Export', icon: 'transfer' },
-  { href: '/categories', label: 'Categories', icon: 'categories' },
-  { href: '/suppliers', label: 'Suppliers', icon: 'suppliers' },
-  { href: '/departments', label: 'Departments', icon: 'departments' },
-  { href: '/users', label: 'Users', icon: 'users' },
-  { href: '/settings', label: 'Settings', icon: 'settings' },
+const LINKS: { id: ScreenId; label: string; icon: keyof typeof ICONS }[] = [
+  { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
+  { id: 'inventory', label: 'Inventory', icon: 'inventory' },
+  { id: 'stock-in', label: 'Stock In', icon: 'stockIn' },
+  { id: 'stock-out', label: 'Stock Out', icon: 'stockOut' },
+  { id: 'purchases', label: 'Purchases', icon: 'purchases' },
+  { id: 'requests', label: 'Requests', icon: 'requests' },
+  { id: 'maintenance', label: 'Maintenance', icon: 'maintenance' },
+  { id: 'reports', label: 'Reports', icon: 'reports' },
+  { id: 'import-export', label: 'Import / Export', icon: 'transfer' },
+  { id: 'categories', label: 'Categories', icon: 'categories' },
+  { id: 'suppliers', label: 'Suppliers', icon: 'suppliers' },
+  { id: 'departments', label: 'Departments', icon: 'departments' },
+  { id: 'users', label: 'Users', icon: 'users' },
+  { id: 'settings', label: 'Settings', icon: 'settings' },
 ]
 
 export function Nav() {
   const pathname = usePathname()
   const router = useRouter()
+  const screen = useCurrentScreen()
+  // The screens all live on '/'; other routes (e.g. the realtime demo) have none active.
+  const activeId = pathname === '/' ? screen : null
   // Below `lg` the sidebar is a top bar: all links live behind a Menu button so
   // none are hidden off-screen in a sideways-scrolling strip.
   const [open, setOpen] = useState(false)
-  const current = LINKS.find((l) => (l.href === '/' ? pathname === '/' : pathname.startsWith(l.href)))
+  const current = LINKS.find((l) => l.id === activeId)
 
   function handleSignOut() {
     clearSession()
@@ -164,11 +167,13 @@ export function Nav() {
       <div id="app-nav" className={`${open ? 'flex' : 'hidden'} flex-1 flex-col gap-1 lg:flex`}>
         <nav className="grid grid-cols-2 gap-1 sm:grid-cols-3 lg:flex lg:flex-col">
           {LINKS.map((link) => {
-            const active = link.href === '/' ? pathname === '/' : pathname.startsWith(link.href)
+            const active = link.id === activeId
             return (
-              <Link
-                key={link.href}
-                href={link.href}
+              // Plain anchor on purpose: on '/' it is a same-page hash change (no reload,
+              // no server round trip); from another route it is a normal navigation.
+              <a
+                key={link.id}
+                href={hrefFor(link.id)}
                 onClick={() => setOpen(false)}
                 aria-current={active ? 'page' : undefined}
                 className={`inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors lg:whitespace-nowrap ${
@@ -190,7 +195,7 @@ export function Nav() {
                   {ICONS[link.icon]}
                 </svg>
                 {link.label}
-              </Link>
+              </a>
             )
           })}
         </nav>
