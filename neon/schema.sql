@@ -105,48 +105,47 @@ CREATE TABLE IF NOT EXISTS public.purchase_items (
 -- 9. Requests
 CREATE TABLE IF NOT EXISTS public.requests (
     id TEXT PRIMARY KEY,
-    department_id TEXT REFERENCES public.departments(id) ON DELETE SET NULL,
+    dept TEXT NOT NULL,
+    item_name TEXT NOT NULL,
+    qty INTEGER NOT NULL,
     date DATE NOT NULL DEFAULT CURRENT_DATE,
-    purpose TEXT,
-    requester TEXT,
-    items_count INTEGER DEFAULT 0,
+    requested_by TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'Pending',
     created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
 
 -- 10. Maintenance
 CREATE TABLE IF NOT EXISTS public.maintenance (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    item_id UUID REFERENCES public.items(id) ON DELETE SET NULL,
-    item_name TEXT,
-    item_barcode TEXT,
-    category_name TEXT,
-    problem TEXT,
-    action_taken TEXT,
-    cost NUMERIC(10,2) NOT NULL DEFAULT 0.00,
-    date DATE NOT NULL DEFAULT CURRENT_DATE,
-    technician TEXT,
+    id TEXT PRIMARY KEY,
+    item_name TEXT NOT NULL,
+    brand TEXT,
+    model TEXT,
+    location TEXT,
+    serial_number TEXT,
+    category TEXT,
     status TEXT NOT NULL DEFAULT 'Completed',
+    cost NUMERIC(10,2) NOT NULL DEFAULT 0.00,
+    purchase_date DATE,
+    supplier_name TEXT,
+    department_name TEXT,
+    date DATE NOT NULL DEFAULT CURRENT_DATE,
+    remark TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
 
 -- 11. Company Settings
 CREATE TABLE IF NOT EXISTS public.company_settings (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    company_name TEXT NOT NULL DEFAULT 'International School Inventory',
+    id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    name TEXT NOT NULL DEFAULT '',
+    address TEXT,
     phone TEXT,
     email TEXT,
-    address TEXT,
-    currency TEXT NOT NULL DEFAULT 'USD',
-    currency_symbol TEXT NOT NULL DEFAULT '$',
-    vat_number TEXT,
-    logo_url TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    logo_path TEXT,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
 
 -- Ensure the single configuration row exists
-INSERT INTO public.company_settings (id, company_name)
+INSERT INTO public.company_settings (id, name)
 VALUES (1, 'International School Inventory')
 ON CONFLICT (id) DO NOTHING;
 
