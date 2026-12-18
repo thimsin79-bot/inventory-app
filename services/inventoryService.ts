@@ -18,10 +18,27 @@ function n(v: unknown): number {
   return 0
 }
 
+function pad(v: number): string {
+  return String(v).padStart(2, '0')
+}
+
+// The driver parses DATE columns into local-midnight Dates; the app expects
+// 'YYYY-MM-DD' strings (and ISO strings for timestamps), as in the Supabase era.
+function serializeDate(d: Date): string | null {
+  if (Number.isNaN(d.getTime())) return null
+  if (d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0 && d.getMilliseconds() === 0) {
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
+  }
+  return d.toISOString()
+}
+
 function normalizeRow(row: Row): Row {
   const r = { ...row }
   for (const k of ['cost', 'price', 'min_qty', 'qty', 'capacity', 'items_count', 'total']) {
     if (k in r && r[k] !== null && r[k] !== undefined) r[k] = n(r[k])
+  }
+  for (const k of Object.keys(r)) {
+    if (r[k] instanceof Date) r[k] = serializeDate(r[k] as Date)
   }
   return r
 }

@@ -28,9 +28,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const isAuthed = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
 
   useEffect(() => {
-    if (!isAuthed) {
-      router.replace('/login')
-    }
+    // Re-read storage here instead of trusting `isAuthed`: on a hard load the
+    // first committed render uses the server snapshot (false), and redirecting
+    // on that stale value would bounce signed-in users to /login.
+    if (readSession() === null) router.replace('/login')
   }, [isAuthed, router])
 
   if (!isAuthed) {
