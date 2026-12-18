@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import {
   getInventoryItems,
   createItem,
@@ -59,6 +60,8 @@ export default function InventoryPage() {
   const [editing, setEditing] = useState<ItemRow | null>(null)
   const [creating, setCreating] = useState(false)
   const [deleting, setDeleting] = useState<ItemRow | null>(null)
+  const [printAll, setPrintAll] = useState(false)
+  const printedAtRef = useRef<HTMLParagraphElement>(null)
   const [viewing, setViewing] = useState<ItemRow | null>(null)
   const [moving, setMoving] = useState<ItemRow | null>(null)
   const [maintaining, setMaintaining] = useState<ItemRow | null>(null)
@@ -205,6 +208,29 @@ export default function InventoryPage() {
     }
   }
 
+  // Stamp the print header's date at print time (never during render), and drop
+  // the show-every-row override once the print dialog closes. Same approach as Reports.
+  useEffect(() => {
+    const beforePrint = () => {
+      if (printedAtRef.current) {
+        printedAtRef.current.textContent = `Inventory Management — generated ${new Date().toLocaleDateString()}`
+      }
+    }
+    const afterPrint = () => setPrintAll(false)
+    addEventListener('beforeprint', beforePrint)
+    addEventListener('afterprint', afterPrint)
+    return () => {
+      removeEventListener('beforeprint', beforePrint)
+      removeEventListener('afterprint', afterPrint)
+    }
+  }, [])
+
+  function handlePrint() {
+    // Render every row (not just the current page) before the print dialog opens.
+    flushSync(() => setPrintAll(true))
+    window.print()
+  }
+
   const columns: Column<ItemRow>[] = [
     {
       key: 'barcode',
@@ -288,7 +314,7 @@ export default function InventoryPage() {
   columns.push({
     key: 'actions',
     header: '',
-    className: 'text-right',
+    className: 'text-right print:hidden',
     render: (r) => (
       <RowActions
         actions={[
@@ -304,6 +330,7 @@ export default function InventoryPage() {
 
   return (
     <>
+      <div className="print:hidden">
       <PageHeader
         title="Inventory"
         description={items.data ? `${items.data.length} items across the catalog` : undefined}
@@ -342,19 +369,29 @@ export default function InventoryPage() {
                 Clear date
               </Button>
             )}
+            <Button variant="secondary" onClick={handlePrint} disabled={!items.data?.length}>
+              Print
+            </Button>
             <Button variant="primary" onClick={openCreate}>
               New item
             </Button>
           </>
         }
       />
+      </div>
 
-      {notice && <Notice className="mb-3">{notice}</Notice>}
-      {actionError && <Notice tone="bad" className="mb-3">{actionError}</Notice>}
+      {notice && <Notice className="mb-3 print:hidden">{notice}</Notice>}
+      {actionError && <Notice tone="bad" className="mb-3 print:hidden">{actionError}</Notice>}
 
       <AsyncBoundary loading={items.loading} error={items.error} errorCode={items.errorCode} onRetry={items.reload}>
-        <Card>
+        <Card className="print:border-0 print:shadow-none">
+          <div className="hidden px-4 pt-4 print:block">
+            <h1 className="text-xl font-semibold tracking-tight text-zinc-900">Inventory</h1>
+            <p ref={printedAtRef} className="mt-1 text-xs text-zinc-500">Inventory Management</p>
+            <p className="mt-0.5 text-xs text-zinc-500">{items.data?.length ?? 0} items</p>
+          </div>
           <DataTable
+            showAll={printAll}
             columns={columns}
             rows={items.data ?? []}
             rowKey={(r) => r.id}

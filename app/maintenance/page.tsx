@@ -14,6 +14,8 @@ import { Button, Card, EmptyState, Field, Input, Notice, PageHeader, SegmentedSt
 type Row = Tables<'maintenance'>
 
 const STATUSES = ['1st', '2nd', '3rd'] as const
+// Updating a record (copy) only offers these two statuses.
+const UPDATE_STATUSES = ['1st', '2nd'] as const
 
 const emptyForm = () => ({
   item_name: '',
@@ -43,6 +45,7 @@ export default function MaintenancePage() {
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<Row | null>(null)
   const [copyingFrom, setCopyingFrom] = useState<Row | null>(null)
+  const [choosing, setChoosing] = useState<Row | null>(null)
   const [deleting, setDeleting] = useState<Row | null>(null)
   const [form, setForm] = useState(emptyForm)
   const [formErrors, setFormErrors] = useState<ErrorMap>({})
@@ -76,13 +79,6 @@ export default function MaintenancePage() {
 
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }))
 
-  function nextStatus(current: string): string {
-    const s = current.toLowerCase()
-    if (s === '1st') return '2nd'
-    if (s === '2nd') return '3rd'
-    return '1st'
-  }
-
   function openCreate() {
     setForm(emptyForm())
     setFormErrors({})
@@ -92,7 +88,7 @@ export default function MaintenancePage() {
     setCreating(true)
   }
 
-  function openCopy(row: Row, targetStatus?: string) {
+  function openCopy(row: Row, targetStatus: string) {
     setForm({
       item_name: row.item_name,
       brand: row.brand ?? '',
@@ -100,7 +96,7 @@ export default function MaintenancePage() {
       location: row.location ?? '',
       serial_number: row.serial_number ?? '',
       category: row.category ?? '',
-      status: targetStatus ?? nextStatus(row.status),
+      status: targetStatus,
       cost: '0',
       purchase_date: row.purchase_date ?? '',
       supplier_name: row.supplier_name ?? '',
@@ -226,7 +222,7 @@ export default function MaintenancePage() {
       className: 'text-right',
       render: (r) => (
         <div className="flex justify-end gap-1">
-          <Button size="sm" onClick={() => { setError(null); openCopy(r) }} title="Update via copy: copy this row, edit the copy, keep the original">
+          <Button size="sm" onClick={() => { setError(null); setChoosing(r) }} title="Update: choose 1st or 2nd, then edit a copy of this row (the original is kept)">
             Update
           </Button>
           <Button size="sm" onClick={() => { setError(null); openEdit(r) }}>
@@ -295,6 +291,41 @@ export default function MaintenancePage() {
       </Card>
 
       <Modal
+        open={choosing !== null}
+        title="Update record — choose status"
+        onClose={() => setChoosing(null)}
+        footer={
+          <Button variant="secondary" onClick={() => setChoosing(null)}>
+            Cancel
+          </Button>
+        }
+      >
+        {choosing && (
+          <div>
+            <p className="mb-4 text-sm text-zinc-600 dark:text-zinc-300">
+              Update <span className="font-semibold">{choosing.item_name}</span> (currently {choosing.status}). Which maintenance status should the new record have? The original record is kept.
+            </p>
+            <div className="flex gap-3">
+              {UPDATE_STATUSES.map((st) => (
+                <Button
+                  key={st}
+                  variant="primary"
+                  className="flex-1"
+                  onClick={() => {
+                    const row = choosing
+                    setChoosing(null)
+                    openCopy(row, st)
+                  }}
+                >
+                  {st}
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
         open={creating || editing !== null || copyingFrom !== null}
         title={
           copyingFrom
@@ -348,7 +379,7 @@ export default function MaintenancePage() {
           <Field label="Statues" htmlFor="mt-status">
             <div id="mt-status" className="pt-1">
               <SegmentedStatus
-                options={STATUSES}
+                options={copyingFrom ? UPDATE_STATUSES : STATUSES}
                 value={form.status}
                 onChange={(val) => set({ status: val })}
               />

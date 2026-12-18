@@ -32,6 +32,7 @@ export function DataTable<T>({
   empty,
   rowClassName,
   onRowClick,
+  showAll,
 }: {
   columns: Column<T>[]
   rows: T[]
@@ -40,6 +41,8 @@ export function DataTable<T>({
   rowClassName?: (row: T) => string
   /** Makes each row clickable (e.g. open a detail view). Clicks on buttons, links and form controls are ignored. */
   onRowClick?: (row: T) => void
+  /** Render every row and hide the pager (used while printing). */
+  showAll?: boolean
 }) {
   const rowProps = (row: T) =>
     onRowClick
@@ -77,21 +80,21 @@ export function DataTable<T>({
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize))
   const safePage = Math.min(pageState.page, pageCount - 1)
   const start = safePage * pageSize
-  const visible = rows.length > pageSize ? rows.slice(start, start + pageSize) : rows
+  const visible = !showAll && rows.length > pageSize ? rows.slice(start, start + pageSize) : rows
 
   if (rows.length === 0 && empty) return <>{empty}</>
 
   return (
     <div>
-      <div className="hidden overflow-x-auto sm:block">
-        <table className="w-full border-collapse text-sm">
+      <div className="hidden overflow-x-auto sm:block print:block print:overflow-visible">
+        <table className="w-full border-collapse text-sm print:text-[9px] print:[&_*]:!text-[9px] print:[&_*]:!max-w-none">
           <thead>
             <tr className="border-b border-zinc-200 dark:border-zinc-800">
               {columns.map((c) => (
                 <th
                   key={c.key}
                   scope="col"
-                  className={`whitespace-nowrap px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400 ${pin(c.key)} ${c.className ?? ''}`}
+                  className={`whitespace-nowrap print:whitespace-normal px-4 py-2.5 print:px-1 print:py-1 text-left text-xs font-bold uppercase tracking-wide text-zinc-900 dark:text-zinc-100 ${pin(c.key)} ${c.className ?? ''}`}
                 >
                   {c.header}
                 </th>
@@ -110,7 +113,7 @@ export function DataTable<T>({
                 {columns.map((c) => (
                   <td
                     key={c.key}
-                    className={`px-4 py-2.5 align-middle text-zinc-700 dark:text-zinc-300 ${pin(c.key)} ${c.className ?? ''}`}
+                    className={`px-4 py-2.5 print:px-1 print:py-1 align-middle text-zinc-700 dark:text-zinc-300 ${pin(c.key)} ${c.className ?? ''}`}
                   >
                     {c.render(row)}
                   </td>
@@ -120,7 +123,7 @@ export function DataTable<T>({
           </tbody>
         </table>
       </div>
-      <div className="space-y-3 sm:hidden">
+      <div className="space-y-3 sm:hidden print:hidden">
         {visible.map((row) => (
           <div
             key={rowKey(row)}
@@ -133,7 +136,7 @@ export function DataTable<T>({
                   key={c.key}
                   className="border-b border-zinc-100 py-2 first:pt-0 last:border-0 last:pb-0 dark:border-zinc-800/60"
                 >
-                  <dt className="text-[11px] font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                  <dt className="text-[11px] font-bold uppercase tracking-wide text-zinc-900 dark:text-zinc-100">
                     {c.header}
                   </dt>
                   <dd className="mt-0.5 text-sm leading-6 text-zinc-900 dark:text-zinc-50">{c.render(row)}</dd>
@@ -143,7 +146,7 @@ export function DataTable<T>({
           </div>
         ))}
       </div>
-      {rows.length > pageSize && (
+      {!showAll && rows.length > pageSize && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 px-4 py-2.5 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
           <span>
             Showing {start + 1}–{Math.min(start + pageSize, rows.length)} of {rows.length}

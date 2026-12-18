@@ -22,6 +22,11 @@ body {
    their dark palettes onto paper; force ink on white and let utilities that
    still apply (e.g. text-zinc-600) fall back to screen values where sensible. */
 @media print {
+  @page {
+    size: landscape;
+    margin: 10mm;
+  }
+
   html,
   body {
     background: #fff !important;
