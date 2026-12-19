@@ -14,8 +14,8 @@ import { Button, Card, EmptyState, Field, Input, Notice, PageHeader, SegmentedSt
 type Row = Tables<'maintenance'>
 
 const STATUSES = ['1st', '2nd', '3rd'] as const
-// Updating a record (copy) only offers these two statuses.
-const UPDATE_STATUSES = ['1st', '2nd'] as const
+// Updating a record (copy) offers the same statuses as a new record.
+const UPDATE_STATUSES = STATUSES
 
 const emptyForm = () => ({
   item_name: '',
@@ -223,7 +223,7 @@ export default function MaintenancePage() {
       className: 'text-right',
       render: (r) => (
         <div className="flex justify-end gap-1">
-          <Button size="sm" onClick={() => { setError(null); setChoosing(r) }} title="Update: choose 1st or 2nd, then edit a copy of this row (the original is kept)">
+          <Button size="sm" onClick={() => { setError(null); setChoosing(r) }} title="Update: choose 1st, 2nd or 3rd, then edit a copy of this row (the original is kept)">
             Update
           </Button>
           <Button size="sm" onClick={() => { setError(null); openEdit(r) }}>
