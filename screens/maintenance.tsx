@@ -9,7 +9,7 @@ import { useAsyncData } from '@/hooks/useAsyncData'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { DataTable, type Column } from '@/components/DataTable'
 import { Modal } from '@/components/Modal'
-import { Button, Card, EmptyState, Field, Input, Notice, PageHeader, SegmentedStatus, Textarea } from '@/components/ui'
+import { Button, Card, EmptyState, Field, Input, Notice, PageHeader, SegmentedStatus, StatusBadge, Textarea } from '@/components/ui'
 
 type Row = Tables<'maintenance'>
 
@@ -210,6 +210,7 @@ export default function MaintenancePage() {
     { key: 'location', header: 'Location', render: (r) => r.location ?? <span className="text-zinc-400">—</span> },
     { key: 'serial_number', header: 'Serial Number', render: (r) => <span className="font-mono text-xs">{r.serial_number ?? <span className="font-sans text-zinc-400">—</span>}</span> },
     { key: 'category', header: 'Category Maintenance', render: (r) => r.category ?? <span className="text-zinc-400">—</span> },
+    { key: 'status', header: 'Status', render: (r) => (r.status ? <StatusBadge status={r.status} /> : <span className="text-zinc-400">—</span>) },
     { key: 'cost', header: 'Cost', render: (r) => <span className="tabular-nums">{formatMoney(r.cost)}</span> },
     { key: 'purchase_date', header: 'Date of Purchase', render: (r) => <span className="tabular-nums">{formatDate(r.purchase_date)}</span> },
     { key: 'supplier_name', header: 'Service Supplier', render: (r) => r.supplier_name ?? <span className="text-zinc-400">—</span> },
