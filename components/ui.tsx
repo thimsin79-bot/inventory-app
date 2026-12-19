@@ -5,7 +5,9 @@ const fieldBase =
   'placeholder-zinc-400 outline-none focus:border-zinc-500 focus:ring-2 focus:ring-zinc-900/10 ' +
   'disabled:cursor-not-allowed disabled:bg-zinc-100 disabled:text-zinc-500 ' +
   'dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder-zinc-500 ' +
-  'dark:focus:border-zinc-500 dark:disabled:bg-zinc-800/60'
+  'dark:focus:border-zinc-500 dark:disabled:bg-zinc-800/60 ' +
+  'aria-invalid:border-red-500 aria-invalid:focus:border-red-500 aria-invalid:focus:ring-red-500/20 ' +
+  'dark:aria-invalid:border-red-400 dark:aria-invalid:focus:border-red-400'
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (

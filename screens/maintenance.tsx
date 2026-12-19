@@ -38,6 +38,17 @@ type ErrorMap = Partial<Record<'item_name' | 'date' | 'cost', string>>
 
 const trimmed = (value: string) => value.trim() || null
 
+/** Suggestions for a text field, taken from what is already in the log. */
+function Suggest({ id, values }: { id: string; values: string[] }) {
+  return (
+    <datalist id={id}>
+      {values.map((v) => (
+        <option key={v} value={v} />
+      ))}
+    </datalist>
+  )
+}
+
 export default function MaintenancePage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -76,6 +87,20 @@ export default function MaintenancePage() {
       ].some((value) => String(value ?? '').toLowerCase().includes(q)),
     )
   }, [state.data, query])
+
+  const suggestions = useMemo(() => {
+    const rows = state.data ?? []
+    const uniq = (pick: (r: (typeof rows)[number]) => unknown) =>
+      [...new Set(rows.map((r) => String(pick(r) ?? '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b))
+    return {
+      brand: uniq((r) => r.brand),
+      model: uniq((r) => r.model),
+      location: uniq((r) => r.location),
+      category: uniq((r) => r.category),
+      supplier: uniq((r) => r.supplier_name),
+      department: uniq((r) => r.department_name),
+    }
+  }, [state.data])
 
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }))
 
@@ -359,24 +384,47 @@ export default function MaintenancePage() {
         {formError && <Notice tone="bad" className="mb-3">{formError}</Notice>}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Field label="Item" htmlFor="mt-item" required error={formErrors.item_name} className="sm:col-span-2">
-            <Input id="mt-item" value={form.item_name} onChange={(e) => set({ item_name: e.target.value })} />
+            <Input
+              id="mt-item"
+              value={form.item_name}
+              onChange={(e) => set({ item_name: e.target.value })}
+              placeholder="e.g. Dell Latitude 5420"
+              autoComplete="off"
+              maxLength={120}
+              autoFocus={creating}
+              aria-invalid={formErrors.item_name ? true : undefined}
+            />
           </Field>
           <Field label="Brand" htmlFor="mt-brand">
-            <Input id="mt-brand" value={form.brand} onChange={(e) => set({ brand: e.target.value })} />
+            <Input id="mt-brand" value={form.brand} onChange={(e) => set({ brand: e.target.value })} placeholder="e.g. Dell" list="mt-brand-list" autoComplete="off" maxLength={60} />
+            <Suggest id="mt-brand-list" values={suggestions.brand} />
           </Field>
           <Field label="Model" htmlFor="mt-model">
-            <Input id="mt-model" value={form.model} onChange={(e) => set({ model: e.target.value })} />
+            <Input id="mt-model" value={form.model} onChange={(e) => set({ model: e.target.value })} placeholder="e.g. Latitude 5420" list="mt-model-list" autoComplete="off" maxLength={60} />
+            <Suggest id="mt-model-list" values={suggestions.model} />
           </Field>
           <Field label="Location" htmlFor="mt-location">
-            <Input id="mt-location" value={form.location} onChange={(e) => set({ location: e.target.value })} />
+            <Input id="mt-location" value={form.location} onChange={(e) => set({ location: e.target.value })} placeholder="e.g. Room 100" list="mt-location-list" autoComplete="off" maxLength={80} />
+            <Suggest id="mt-location-list" values={suggestions.location} />
           </Field>
           <Field label="Serial Number" htmlFor="mt-serial">
-            <Input id="mt-serial" value={form.serial_number} onChange={(e) => set({ serial_number: e.target.value })} />
+            <Input
+              id="mt-serial"
+              value={form.serial_number}
+              onChange={(e) => set({ serial_number: e.target.value })}
+              placeholder="e.g. DL5420-001"
+              className="font-mono"
+              autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              maxLength={60}
+            />
           </Field>
           <Field label="Category Maintenance" htmlFor="mt-category">
-            <Input id="mt-category" value={form.category} onChange={(e) => set({ category: e.target.value })} placeholder="Replace battery, toner service…" />
+            <Input id="mt-category" value={form.category} onChange={(e) => set({ category: e.target.value })} placeholder="e.g. Battery, toner" list="mt-category-list" autoComplete="off" maxLength={80} />
+            <Suggest id="mt-category-list" values={suggestions.category} />
           </Field>
-          <Field label="Statues" htmlFor="mt-status">
+          <Field label="Status" htmlFor="mt-status">
             <div id="mt-status" className="pt-1">
               <SegmentedStatus
                 options={copyingFrom ? UPDATE_STATUSES : STATUSES}
@@ -386,22 +434,35 @@ export default function MaintenancePage() {
             </div>
           </Field>
           <Field label="Cost" htmlFor="mt-cost" required error={formErrors.cost}>
-            <Input id="mt-cost" type="number" step="0.01" min="0" value={form.cost} onChange={(e) => set({ cost: e.target.value })} />
+            <Input
+              id="mt-cost"
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min="0"
+              value={form.cost}
+              onChange={(e) => set({ cost: e.target.value })}
+              placeholder="0.00"
+              className="tabular-nums"
+              aria-invalid={formErrors.cost ? true : undefined}
+            />
           </Field>
           <Field label="Date of Purchase" htmlFor="mt-purchase">
             <Input id="mt-purchase" type="date" value={form.purchase_date} onChange={(e) => set({ purchase_date: e.target.value })} />
           </Field>
           <Field label="Service Supplier" htmlFor="mt-supplier">
-            <Input id="mt-supplier" value={form.supplier_name} onChange={(e) => set({ supplier_name: e.target.value })} />
+            <Input id="mt-supplier" value={form.supplier_name} onChange={(e) => set({ supplier_name: e.target.value })} placeholder="e.g. Pc Magic" list="mt-supplier-list" autoComplete="off" maxLength={80} />
+            <Suggest id="mt-supplier-list" values={suggestions.supplier} />
           </Field>
           <Field label="Department" htmlFor="mt-department">
-            <Input id="mt-department" value={form.department_name} onChange={(e) => set({ department_name: e.target.value })} />
+            <Input id="mt-department" value={form.department_name} onChange={(e) => set({ department_name: e.target.value })} placeholder="e.g. ICT" list="mt-department-list" autoComplete="off" maxLength={80} />
+            <Suggest id="mt-department-list" values={suggestions.department} />
           </Field>
           <Field label="Date Maintenance" htmlFor="mt-date" required error={formErrors.date}>
-            <Input id="mt-date" type="date" value={form.date} onChange={(e) => set({ date: e.target.value })} />
+            <Input id="mt-date" type="date" value={form.date} onChange={(e) => set({ date: e.target.value })} aria-invalid={formErrors.date ? true : undefined} />
           </Field>
           <Field label="User Remark" htmlFor="mt-remark" className="sm:col-span-2 lg:col-span-3">
-            <Textarea id="mt-remark" value={form.remark} onChange={(e) => set({ remark: e.target.value })} placeholder="Notes from the user…" />
+            <Textarea id="mt-remark" value={form.remark} onChange={(e) => set({ remark: e.target.value })} placeholder="Notes from the user…" maxLength={500} />
           </Field>
         </div>
       </Modal>
