@@ -192,7 +192,7 @@ export async function getRequests() {
 export type DashboardItem = Pick<
   Tables<'items'>,
   'id' | 'name' | 'barcode' | 'unit' | 'qty' | 'min_qty' | 'cost' | 'price' | 'status'
->
+> & { category: string | null }
 
 export type DashboardRequest = Pick<
   Tables<'requests'>,
@@ -206,7 +206,8 @@ export type DashboardPurchase = Pick<
 
 export async function getDashboardData() {
   const [items, requests, purchases] = await Promise.all([
-    many<Row>(`SELECT id, name, barcode, unit, qty, min_qty, cost, price, status FROM public.items ORDER BY name ASC`),
+    many<Row>(`SELECT i.id, i.name, i.barcode, i.unit, i.qty, i.min_qty, i.cost, i.price, i.status, c.name AS category
+      FROM public.items i LEFT JOIN public.categories c ON c.id = i.category_id ORDER BY i.name ASC`),
     many<Row>(`SELECT id, dept, item_name, qty, date, requested_by, status FROM public.requests ORDER BY date DESC`),
     many<Row>(`SELECT p.id, p.date, p.invoice, p.total, p.status,
       CASE WHEN s.id IS NULL THEN NULL ELSE jsonb_build_object('company', s.company) END AS supplier

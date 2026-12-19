@@ -8,6 +8,10 @@ import { useAsyncData } from '@/hooks/useAsyncData'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { DataTable, type Column } from '@/components/DataTable'
 import { Badge, Button, Card, EmptyState, PageHeader, StatusBadge } from '@/components/ui'
+import { BarList, ChartCard, ChartEmpty, ColumnChart, SegmentedBar, type BarDatum } from '@/components/charts'
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const TOP_CATEGORIES = 7
 
 function toneText(tone: 'warn' | 'bad' | 'info' | 'good' | undefined): string {
   if (tone === 'warn') return 'text-amber-700 dark:text-amber-400'
@@ -45,6 +49,53 @@ export default function DashboardPage() {
       pendingRequests: requests.filter((r) => r.status.toLowerCase() === 'pending').length,
       openPurchases: purchases.filter((p) => !/received|completed|delivered/i.test(p.status)).length,
     }
+  }, [state.data])
+
+  const charts = useMemo(() => {
+    const items = state.data?.items ?? []
+    const requests = state.data?.requests ?? []
+    const purchases = state.data?.purchases ?? []
+
+    // Units on hand by category: top N, the tail folded into Other.
+    const byCategory = new Map<string, number>()
+    for (const i of items) {
+      const key = i.category || 'Uncategorized'
+      byCategory.set(key, (byCategory.get(key) ?? 0) + i.qty)
+    }
+    const ranked: BarDatum[] = [...byCategory.entries()]
+      .map(([label, value]) => ({ label, value }))
+      .filter((d) => d.value > 0)
+      .sort((a, b) => b.value - a.value)
+    const categories =
+      ranked.length > TOP_CATEGORIES + 1
+        ? [
+            ...ranked.slice(0, TOP_CATEGORIES),
+            { label: 'Other', value: ranked.slice(TOP_CATEGORIES).reduce((s, d) => s + d.value, 0) },
+          ]
+        : ranked
+
+    // Purchase totals for the last six calendar months (oldest first).
+    const now = new Date()
+    const months: (BarDatum & { key: string })[] = []
+    for (let k = 5; k >= 0; k--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - k, 1)
+      const key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')
+      const yearTag = k === 5 || d.getMonth() === 0 ? ' ' + String(d.getFullYear()).slice(2) : ''
+      months.push({ key, label: MONTHS[d.getMonth()] + yearTag, value: 0 })
+    }
+    for (const p of purchases) {
+      const m = months.find((x) => x.key === String(p.date).slice(0, 7))
+      if (m) m.value += Number(p.total) || 0
+    }
+
+    // Requests by status, largest first.
+    const byStatus = new Map<string, number>()
+    for (const r of requests) byStatus.set(r.status, (byStatus.get(r.status) ?? 0) + 1)
+    const requestStatuses: BarDatum[] = [...byStatus.entries()]
+      .map(([label, value]) => ({ label, value }))
+      .sort((a, b) => b.value - a.value)
+
+    return { categories, months, requestStatuses, purchasesTotal: months.reduce((s, m) => s + m.value, 0) }
   }, [state.data])
 
   const lowStockItems = useMemo(() => {
@@ -143,6 +194,44 @@ export default function DashboardPage() {
               </p>
             </Card>
           ))}
+        </div>
+
+        <div className="mb-6 grid gap-6 lg:grid-cols-2">
+          <div className="lg:col-span-2">
+            <ChartCard title="Stock health" subtitle="Items by stock level against their minimum quantity">
+              {stats.totalItems === 0 ? (
+                <ChartEmpty>No items yet.</ChartEmpty>
+              ) : (
+                <SegmentedBar
+                  segments={[
+                    { label: 'Healthy', value: stats.totalItems - stats.atOrBelowMin, tone: 'good', icon: '✓' },
+                    { label: 'Low stock', value: stats.low, tone: 'warning', icon: '!' },
+                    { label: 'Out of stock', value: stats.out, tone: 'critical', icon: '✕' },
+                  ]}
+                />
+              )}
+            </ChartCard>
+          </div>
+
+          <ChartCard title="Units by category" subtitle="Units on hand, largest first">
+            {charts.categories.length === 0 ? <ChartEmpty>No stock on hand.</ChartEmpty> : <BarList data={charts.categories} />}
+          </ChartCard>
+
+          <ChartCard title="Purchases by month" subtitle="Total value of purchase orders, last 6 months">
+            {charts.purchasesTotal === 0 ? (
+              <ChartEmpty>No purchases in the last 6 months.</ChartEmpty>
+            ) : (
+              <ColumnChart data={charts.months} />
+            )}
+          </ChartCard>
+
+          <ChartCard title="Requests by status" subtitle="All department requests">
+            {charts.requestStatuses.length === 0 ? (
+              <ChartEmpty>No requests yet.</ChartEmpty>
+            ) : (
+              <BarList data={charts.requestStatuses} />
+            )}
+          </ChartCard>
         </div>
 
         <Card className="mb-6">
