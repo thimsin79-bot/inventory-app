@@ -53,6 +53,7 @@ export default function InventoryPage() {
   const [search, setSearch] = useState('')
   const [categoryId, setCategoryId] = useState('all')
   const [purchaseDate, setPurchaseDate] = useState('')
+  const hasFilters = search.trim() !== '' || categoryId !== 'all' || purchaseDate !== ''
   const [notice, setNotice] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -398,10 +399,27 @@ export default function InventoryPage() {
             onRowClick={(r) => setViewing(r)}
             rowClassName={(r) => (r.qty <= r.min_qty ? 'bg-amber-50/50 dark:bg-amber-950/20' : '')}
             empty={
-              <EmptyState
-                title="No items yet"
-                hint="Create your first inventory item, or run supabase/seed.sql for sample data."
-              />
+              hasFilters ? (
+                <EmptyState
+                  title="No matching items"
+                  hint="Nothing matches your search or filters."
+                  action={
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setSearch('')
+                        setCategoryId('all')
+                        setPurchaseDate('')
+                      }}
+                    >
+                      Clear filters
+                    </Button>
+                  }
+                />
+              ) : (
+                <EmptyState title="No items yet" hint="Add your first inventory item with the New item button." />
+              )
             }
           />
         </Card>

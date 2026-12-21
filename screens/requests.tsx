@@ -130,7 +130,7 @@ export default function RequestsPage() {
             columns={columns}
             rows={state.data ?? []}
             rowKey={(r) => r.id}
-            empty={<EmptyState title="No requests" hint="Create a requisition, or run supabase/seed.sql." />}
+            empty={<EmptyState title="No requests" hint="Create a requisition with the New request button." />}
           />
         </AsyncBoundary>
       </Card>

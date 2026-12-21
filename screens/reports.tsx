@@ -244,7 +244,7 @@ export default function ReportsPage() {
               columns={VALUATION_COLUMNS}
               rows={valuation}
               rowKey={(r) => r.key}
-              empty={<EmptyState title="No inventory to value" hint="Add items on the Inventory screen, or run supabase/seed.sql." />}
+              empty={<EmptyState title="No inventory to value" hint="Add items on the Inventory screen." />}
             />
           )}
           {report === 'purchases' && (

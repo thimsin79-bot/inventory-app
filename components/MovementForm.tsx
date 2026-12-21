@@ -41,10 +41,18 @@ export function MovementForm({
   onSubmit: (delta: number) => void
 }) {
   const [type, setType] = useState<MovementType>('Stock In')
-  const [amount, setAmount] = useState('1')
+  const [amount, setAmount] = useState('')
   const [amountError, setAmountError] = useState<string | null>(null)
 
+  const typed = Number(amount)
+  const previewable = amount.trim() !== '' && Number.isInteger(typed) && (SIGNED_TYPES.includes(type) ? typed !== 0 : typed > 0)
+  const after = previewable ? item.qty + movementDelta(type, typed) : null
+
   function submit() {
+    if (amount.trim() === '') {
+      setAmountError('Enter a quantity.')
+      return
+    }
     const n = Number(amount)
     const signed = SIGNED_TYPES.includes(type)
 
@@ -77,7 +85,10 @@ export function MovementForm({
       </div>
 
       <Field label="Type" htmlFor="mv-type" required>
-        <Select id="mv-type" value={type} onChange={(e) => setType(e.target.value as MovementType)}>
+        <Select id="mv-type" value={type} onChange={(e) => {
+            setType(e.target.value as MovementType)
+            setAmountError(null)
+          }}>
           {MOVEMENT_TYPES.map((t) => (
             <option key={t} value={t}>
               {t}
@@ -90,9 +101,21 @@ export function MovementForm({
         label={SIGNED_TYPES.includes(type) ? 'Change (+/-)' : 'Quantity'}
         htmlFor="mv-amount"
         required
+        hint={
+          after === null
+            ? `Current stock: ${item.qty}`
+            : after < 0
+              ? `Current stock: ${item.qty} — not enough for this change`
+              : `Current stock: ${item.qty} → ${after} after this change`
+        }
         error={amountError ?? undefined}
       >
-        <Input id="mv-amount" type="number" step="1" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <Input id="mv-amount" type="number" step="1" autoFocus placeholder="e.g. 5" value={amount}
+          onChange={(e) => {
+            setAmount(e.target.value)
+            setAmountError(null)
+          }}
+        />
       </Field>
 
       <div className="flex justify-end gap-2 border-t border-zinc-200 pt-3 sm:col-span-2 dark:border-zinc-800">
