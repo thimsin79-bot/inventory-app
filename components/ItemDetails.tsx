@@ -44,7 +44,6 @@ export function ItemDetails({ item }: { item: InventoryItem }) {
       <Row label="Unit Price">{formatMoney(Number(item.price))}</Row>
       <Row label="Cost">{formatMoney(Number(item.cost))}</Row>
       <Row label="Supplier">{item.supplier?.company}</Row>
-      <Row label="Warehouse">{item.warehouse?.name}</Row>
       <Row label="Department">{item.department_location}</Row>
       <Row label="Location">{item.location}</Row>
       <Row label="Description" wide>
