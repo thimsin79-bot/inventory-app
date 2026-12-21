@@ -51,7 +51,12 @@ the app shell. There is **no real authorization** (§3).
   `createLoginUser` / `deleteLoginUser`. Password hashes must never be returned to the client.
 - `lib/session.ts` still exports `GATE_INIT_SCRIPT` (the old pre-paint redirect). `AuthGate` replaced it; the
   export is dead code.
-- Logo upload is unavailable (no Neon object storage): `uploadCompanyLogo` is a stub.
+- Logo upload uses Neon Object Storage: `uploadCompanyLogo` writes to the public-read `logos` bucket
+  (declared in `neon.ts`, with the private `uploads` bucket) and `company_settings.logo_path` stores the
+  public URL. It needs `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`
+  (set in `.env.local` and Vercel). `serverActions.bodySizeLimit` is 6mb for it. **Caution:**
+  `neon config apply` / `neon env pull` rewrite `.env.local` and reset `DATABASE_URL` to the `neondb`
+  database — set its path back to `/ictinventory` afterwards (the app's data lives in `ictinventory`).
 
 ## 4. Folder layout
 

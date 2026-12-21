@@ -18,6 +18,7 @@
     "test:neon": "node scripts/test-neon.mjs"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1194.0",
     "@neon/realtime": "^0.2.3",
     "@neon/realtime-react": "^0.2.0",
     "@neondatabase/serverless": "^1.2.2",

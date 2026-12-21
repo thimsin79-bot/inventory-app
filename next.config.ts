@@ -21,6 +21,10 @@ const SCREEN_PATHS = [
 
 const nextConfig: NextConfig = {
   allowedDevOrigins: ['192.168.2.254'],
+  // Logo uploads (up to 5 MB) go through a server action; the default cap is 1 MB.
+  experimental: {
+    serverActions: { bodySizeLimit: '6mb' },
+  },
   async redirects() {
     return SCREEN_PATHS.map((id) => ({
       source: `/${id}`,

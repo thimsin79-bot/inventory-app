@@ -394,9 +394,40 @@ export async function saveCompanySettings(settings: Updates<'company_settings'>)
   )
 }
 
-export async function uploadCompanyLogo(_file: File): Promise<string> { void _file;
-  // Storage bucket is Supabase-specific; keep app running on Neon without object storage.
-  throw new Error('Logo upload is not configured for Neon storage yet')
+const LOGO_BUCKET = 'logos'
+const LOGO_MAX_BYTES = 5 * 1024 * 1024
+const LOGO_TYPES: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+}
+
+// Uploads to the public-read `logos` bucket on Neon Object Storage and returns the
+// public URL, which is what company_settings.logo_path stores.
+export async function uploadCompanyLogo(file: File): Promise<string> {
+  const endpoint = process.env.AWS_ENDPOINT_URL_S3
+  if (!endpoint || !process.env.AWS_ACCESS_KEY_ID || !process.env.AWS_SECRET_ACCESS_KEY) {
+    throw new Error('Object storage is not configured (AWS_* variables are missing)')
+  }
+  const ext = LOGO_TYPES[file.type]
+  if (!ext) throw new Error('Logo must be a PNG, JPEG, WebP or GIF image')
+  if (file.size > LOGO_MAX_BYTES) throw new Error('Logo must be 5 MB or smaller')
+
+  const { S3Client, PutObjectCommand } = await import('@aws-sdk/client-s3')
+  const s3 = new S3Client({ forcePathStyle: true }) // Neon needs path-style addressing
+  // A new key per upload, so browsers never show a stale cached logo.
+  const key = `company/${crypto.randomUUID()}.${ext}`
+  await s3.send(
+    new PutObjectCommand({
+      Bucket: LOGO_BUCKET,
+      Key: key,
+      Body: new Uint8Array(await file.arrayBuffer()),
+      ContentType: file.type,
+      CacheControl: 'public, max-age=31536000, immutable',
+    }),
+  )
+  return `${endpoint.replace(/\/+$/, '')}/${LOGO_BUCKET}/${key}`
 }
 
 
