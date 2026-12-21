@@ -386,11 +386,11 @@ export async function getCompanySettings() {
 export async function saveCompanySettings(settings: Updates<'company_settings'>) {
   const r = settings as Record<string, unknown>
   return one<Tables<'company_settings'>>(
-    `INSERT INTO public.company_settings (id,name,address,phone,email,logo_path,updated_at)
-     VALUES (1,$1,$2,$3,$4,$5, timezone('utc'::text, now()))
-     ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name,address=EXCLUDED.address,phone=EXCLUDED.phone,email=EXCLUDED.email,logo_path=EXCLUDED.logo_path,updated_at=EXCLUDED.updated_at
+    `INSERT INTO public.company_settings (id,name,address,phone,email,logo_path,login_subtitle,updated_at)
+     VALUES (1,$1,$2,$3,$4,$5,$6, timezone('utc'::text, now()))
+     ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name,address=EXCLUDED.address,phone=EXCLUDED.phone,email=EXCLUDED.email,logo_path=EXCLUDED.logo_path,login_subtitle=EXCLUDED.login_subtitle,updated_at=EXCLUDED.updated_at
      RETURNING *`,
-    [r.name ?? '', r.address ?? null, r.phone ?? null, r.email ?? null, r.logo_path ?? null],
+    [r.name ?? '', r.address ?? null, r.phone ?? null, r.email ?? null, r.logo_path ?? null, r.login_subtitle ?? null],
   )
 }
 

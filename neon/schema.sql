@@ -144,6 +144,9 @@ CREATE TABLE IF NOT EXISTS public.company_settings (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
 
+-- Text under the company name on the /login page (blank = default wording)
+ALTER TABLE public.company_settings ADD COLUMN IF NOT EXISTS login_subtitle TEXT;
+
 -- Ensure the single configuration row exists
 INSERT INTO public.company_settings (id, name)
 VALUES (1, 'International School Inventory')

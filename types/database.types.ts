@@ -353,6 +353,7 @@ export interface Database {
           phone: string | null
           email: string | null
           logo_path: string | null
+          login_subtitle: string | null
           updated_at: string
         }
         Insert: {
@@ -362,6 +363,7 @@ export interface Database {
           phone?: string | null
           email?: string | null
           logo_path?: string | null
+          login_subtitle?: string | null
           updated_at?: string
         }
         Update: {
@@ -371,6 +373,7 @@ export interface Database {
           phone?: string | null
           email?: string | null
           logo_path?: string | null
+          login_subtitle?: string | null
           updated_at?: string
         }
         Relationships: []

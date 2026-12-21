@@ -14,6 +14,7 @@ export default function LoginPage() {
   // Company name, logo and contact details come from Settings → Company information.
   const company = useAsyncData(getCompanySettings).data
   const companyName = company?.name?.trim() || 'Inventory Management'
+  const subtitle = company?.login_subtitle?.trim() || 'Sign in to your account'
   const logo = companyLogoUrl(company?.logo_path ?? null)
   const contact = [company?.address, company?.phone, company?.email].map((v) => v?.trim()).filter(Boolean)
   const [username, setUsername] = useState('')
@@ -49,7 +50,7 @@ export default function LoginPage() {
             <img src={logo} alt={`${companyName} logo`} className="mx-auto mb-3 h-16 w-16 rounded-md object-contain" />
           )}
           <h1 className="text-xl font-semibold text-zinc-900 dark:text-zinc-100">{companyName}</h1>
-          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Sign in to your account</p>
+          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">{subtitle}</p>
         </div>
 
         <Card className="p-6">

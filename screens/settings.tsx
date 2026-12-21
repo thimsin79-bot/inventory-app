@@ -23,6 +23,7 @@ function CompanyEditor({ initial, onSaved }: { initial: CompanyRow | null; onSav
   const [address, setAddress] = useState(initial?.address ?? '')
   const [phone, setPhone] = useState(initial?.phone ?? '')
   const [email, setEmail] = useState(initial?.email ?? '')
+  const [loginSubtitle, setLoginSubtitle] = useState(initial?.login_subtitle ?? '')
   const [logoPath, setLogoPath] = useState<string | null>(initial?.logo_path ?? null)
   const [logoFile, setLogoFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
@@ -58,6 +59,7 @@ function CompanyEditor({ initial, onSaved }: { initial: CompanyRow | null; onSav
         phone: phone.trim() || null,
         email: email.trim() || null,
         logo_path: path,
+        login_subtitle: loginSubtitle.trim() || null,
       })
       setLogoFile(null)
       setNotice('Company information saved')
@@ -113,6 +115,14 @@ function CompanyEditor({ initial, onSaved }: { initial: CompanyRow | null; onSav
                 </div>
               </div>
             </div>
+          </Field>
+          <Field
+            label="Login page subtitle"
+            htmlFor="co-login-subtitle"
+            hint='Shown under the company name on the sign-in page. Leave blank for "Sign in to your account".'
+            className="sm:col-span-2"
+          >
+            <Input id="co-login-subtitle" value={loginSubtitle} maxLength={120} placeholder="Sign in to your account" onChange={(e) => setLoginSubtitle(e.target.value)} />
           </Field>
           <Field label="Address" htmlFor="co-address" className="sm:col-span-2">
             <Textarea id="co-address" value={address} onChange={(e) => setAddress(e.target.value)} />
