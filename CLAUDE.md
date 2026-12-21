@@ -65,7 +65,7 @@ app/
   (app)/page.tsx          renders <Workspace/> — the whole app
   (app)/realtime-demo/    Neon Realtime demo page (not linked from Nav)
   login/page.tsx          standalone sign-in form (outside the shell)
-  api/neon-test/          Neon connectivity diagnostic (public)
+  api/neon-test/          Neon health check (public; production returns only status + connected)
   api/realtime-demo/messages/   demo route for the realtime page
 screens/                  one file per screen (default export): dashboard, inventory, stock-in, stock-out,
                           purchases, requests, maintenance, reports, import-export, categories, suppliers,
@@ -164,7 +164,7 @@ npm run test:neon      # live Neon connectivity (needs DATABASE_URL)
 
 - Lint, tsc and build are the checks that matter for app code; `test:neon` checks live connectivity. Never
   add a destructive (truncating) script to the verify list.
-- Locally `npm run dev` serves :3000. `/api/neon-test` returns the connection status and public table list.
+- Locally `npm run dev` serves :3000. `/api/neon-test` returns the connection status and public table list (dev only; production returns just status + connected).
 - Stale `.next/*/types/validator.ts` errors (`TS2307` for deleted routes): delete `.next` and rebuild.
   Typed routes only know a new route after a build or dev run.
 - Screen content renders client-side, so feature markup is usually not in the prerendered HTML — check in a
@@ -203,7 +203,7 @@ npm run test:neon      # live Neon connectivity (needs DATABASE_URL)
 3. ~~Delete `lint.out`, `tsc.out`, `GATE_INIT_SCRIPT`~~ — done 2026-12-21, along with the five unused default
    `public/*.svg` files.
 3a. `vercel.json` region moved `syd1` → `sin1` on 2026-12-21 (Neon is `aws-ap-southeast-1`); takes effect on the
-   next deploy.   `/api/neon-test` is public and lists table names.
+   next deploy.   `/api/neon-test` is public but, in production, reveals only whether the DB is reachable (hardened 2026-12-21).
 4. `lib/db.ts` and the service's `getSql()` duplicate the Neon client setup.
 5. Rotate any credentials that were ever pasted into chat (old Supabase keys, the Neon DB password, the admin
    sign-in password).

@@ -79,7 +79,7 @@ npx vercel ls                                    # latest production deployment 
 npx vercel curl https://inventory-app-thimsin.vercel.app/api/neon-test -- --compressed
 ```
 
-`/api/neon-test` should report `"connected":true` and the 11 public tables. Then open the site:
+`/api/neon-test` should report `"connected":true` (production returns only `status` and `connected`; table names and errors are shown by the local dev server only, failures go to the Vercel logs). Then open the site:
 `/login` shows the company name from Settings, and each screen loads data.
 
 Only `https://inventory-app-thimsin.vercel.app` serves the current build. Deployment-specific
