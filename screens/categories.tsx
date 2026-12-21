@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { getCategories, createCategory, updateCategory, deleteCategory } from '@/services/inventoryService'
 import type { Tables } from '@/types/database.types'
 import { errorMessage } from '@/utils/errors'
@@ -24,8 +24,18 @@ export default function CategoriesPage() {
   const [form, setForm] = useState(EMPTY)
   const [nameError, setNameError] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
 
   const state = useAsyncData(getCategories)
+
+  const query = search.trim().toLowerCase()
+  const rows = useMemo(() => {
+    const all = state.data ?? []
+    if (!query) return all
+    return all.filter((r) =>
+      [r.id, r.name, r.description ?? ''].some((v) => String(v).toLowerCase().includes(query)),
+    )
+  }, [state.data, query])
 
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }))
 
@@ -115,11 +125,24 @@ export default function CategoriesPage() {
     <>
       <PageHeader
         title="Categories"
-        description="Reference data used to classify inventory items."
+        description={
+          state.data && query
+            ? `${rows.length} of ${state.data.length} categories match`
+            : "Reference data used to classify inventory items."
+        }
         actions={
-          <Button variant="primary" onClick={openCreate}>
-            New category
-          </Button>
+          <>
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name, ID, description…"
+              className="sm:w-64"
+              aria-label="Search categories"
+            />
+            <Button variant="primary" onClick={openCreate}>
+              New category
+            </Button>
+          </>
         }
       />
 
@@ -130,9 +153,23 @@ export default function CategoriesPage() {
         <AsyncBoundary loading={state.loading} error={state.error} errorCode={state.errorCode} onRetry={state.reload}>
           <DataTable
             columns={columns}
-            rows={state.data ?? []}
+            rows={rows}
             rowKey={(r) => r.id}
-            empty={<EmptyState title="No categories" hint="Add a category to classify inventory items." />}
+            empty={
+              query ? (
+                <EmptyState
+                  title="No matching categories"
+                  hint="Nothing matches your search."
+                  action={
+                    <Button size="sm" onClick={() => setSearch('')}>
+                      Clear search
+                    </Button>
+                  }
+                />
+              ) : (
+                <EmptyState title="No categories" hint="Add a category to classify inventory items." />
+              )
+            }
           />
         </AsyncBoundary>
       </Card>
