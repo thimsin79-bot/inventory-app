@@ -471,6 +471,17 @@ export default function InventoryPage() {
               Close
             </Button>
             <Button
+              variant="danger"
+              onClick={() => {
+                if (!viewing) return
+                const item = viewing
+                setViewing(null)
+                setDeleting(item)
+              }}
+            >
+              Delete
+            </Button>
+            <Button
               variant="primary"
               onClick={() => {
                 if (!viewing) return
