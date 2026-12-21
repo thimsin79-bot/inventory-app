@@ -2,7 +2,7 @@
 
 # Project Context: Inventory Management System (Next.js + Neon)
 
-**Last Updated:** December 19, 2026
+**Last Updated:** December 21, 2026
 **Project Path:** `D:\ICT\inventory-app`
 **Origin:** Port of the single-file prototype `D:\ICT\app.js` (school inventory for Cambodia).
 **Production:** `https://inventory-app-thimsin.vercel.app/` — auto-deploys from `origin/main` through
@@ -93,11 +93,11 @@ neon/seed.sql             sample data
 supabase/                 LEGACY schema + seed
 types/                    database.types.ts (Tables/Inserts/Updates), index.ts
 utils/                    format.ts, errors.ts, csv.ts (dependency-free RFC 4180)
-scripts/                  import-sheet.mjs, test-neon.mjs, prove-realtime.mjs; legacy: check-*.mjs, smoke-forms.mjs
+scripts/                  test-neon.mjs, reset-password.mjs, prove-realtime.mjs, import-sheet.mjs (still Supabase);
+                          legacy: check-*.mjs, smoke-forms.mjs
 ```
 
-Stray files at the repo root: `lint.out`, `tsc.out` (committed command output — safe to delete),
-`deploy.md` (still describes the Supabase-era deploy; stale).
+`README.md` and `deploy.md` describe the Neon + Vercel setup (rewritten 2026-12-21).
 
 ## 5. Single-page model — rules
 
@@ -181,7 +181,7 @@ npm run test:neon      # live Neon connectivity (needs DATABASE_URL)
 
 ## 9. Deployment
 
-- `git push origin main` → Vercel builds. `vercel.json` sets framework, region (`syd1`) and security headers
+- `git push origin main` → Vercel builds. `vercel.json` sets framework, region (`sin1`, same as Neon) and security headers
   only. **`DATABASE_URL` must be set in the Vercel project env**; changing an env var reaches the site only on
   a new deployment (`vercel redeploy <url>`). Deployment-specific URLs serve their frozen build; only
   `https://inventory-app-thimsin.vercel.app` serves the current one.
@@ -209,12 +209,18 @@ npm run test:neon      # live Neon connectivity (needs DATABASE_URL)
    `scripts/check-*.mjs`, `scripts/smoke-forms.mjs`, the `@supabase/*` dependencies, the `check` scripts, and
    the Supabase wording in `AsyncBoundary`, `useAsyncData` and the empty-state hints (`supabase/seed.sql`
    → `neon/seed.sql`).
-2. `deploy.md` and `README.md` still describe the Supabase-era setup.
-3. Delete `lint.out`, `tsc.out`, and the dead `GATE_INIT_SCRIPT` export.
+2. ~~`deploy.md` / `README.md` describe Supabase~~ — rewritten 2026-12-21.
+3. ~~Delete `lint.out`, `tsc.out`, `GATE_INIT_SCRIPT`~~ — done 2026-12-21, along with the five unused default
+   `public/*.svg` files.
+3a. `vercel.json` region moved `syd1` → `sin1` on 2026-12-21 (Neon is `aws-ap-southeast-1`); takes effect on the
+   next deploy. `scripts/import-sheet.mjs` must be ported to Neon before the Supabase removal in item 1.
+   `/api/neon-test` is public and lists table names.
 4. `lib/db.ts` and the service's `getSql()` duplicate the Neon client setup.
 5. Rotate any credentials that were ever pasted into chat (old Supabase tokens and DB password).
 6. Default login: `neon/seed.sql` creates `admin` / `password123` through a `create_login_user` SQL
-   function (defined in `neon/schema.sql`). Change that password before real use.
+   function (defined in `neon/schema.sql`), but only if `admin` does not already exist, so the live account's
+   password may differ. Reset it with `scripts/reset-password.mjs` (`NEW_PASSWORD` env var).
+   The login page shows the company name, logo, contact line and `company_settings.login_subtitle`.
 7. Known history worth remembering: auth was built and removed twice (2026-10-06, 2026-10-09); the Admin
    Console, Audits, Warehouses screen and Transactions module were removed; Stock In / Stock Out, the
    richer Maintenance layout, Import / Export and the responsive pass were added (Oct–Nov 2026); the data

@@ -1,13 +1,12 @@
 /**
  * Browser-only sign-in flag for the /login screen.
  *
- * Page-only by default; turned into a client-side gate on 2026-10-10 by
- * explicit request: a successful `/login` stores a flag here and the `(app)`
- * layout redirects to `/login` pre-paint when the flag is missing. This is a
- * UX entry gate, NOT a security boundary: the flag lives in the user's own
- * browser (they can clear or fake it), the RLS policies are still `TO anon`,
- * and everything stays readable through the publishable key. The database
- * knows nothing about it.
+ * A successful `/login` stores a flag here, and `components/AuthGate.tsx`
+ * (mounted in the `(app)` layout) redirects to `/login` when the flag is
+ * missing. This is a UX entry gate, NOT a security boundary: the flag lives in
+ * the user's own browser (they can clear or fake it), and the data is
+ * reachable through the server actions regardless. The database knows nothing
+ * about it.
  */
 
 export const SESSION_STORAGE_KEY = 'inventory.signedIn'
@@ -15,13 +14,6 @@ export const SESSION_STORAGE_KEY = 'inventory.signedIn'
 export type Session = {
   name: string
 }
-
-/**
- * Runs before paint on every (app) screen. Redirects to /login the moment JSON
- * is missing, so an unopened app cannot flash its shell at someone who has not
- * signed in. A storage failure counts as signed-out (fail closed).
- */
-export const GATE_INIT_SCRIPT = `(function(){try{if(!localStorage.getItem('${SESSION_STORAGE_KEY}')){window.location.replace('/login')}}catch(e){window.location.replace('/login')}})()`
 
 export function readSession(): Session | null {
   if (typeof window === 'undefined') return null

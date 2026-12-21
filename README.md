@@ -1,119 +1,86 @@
 # inventory-app
 
-Inventory management system built with Next.js 16 (App Router) and Supabase.
+School inventory management system (Cambodia) built with Next.js 16 (App Router), React 19,
+Tailwind CSS v4 and **Neon Postgres**. Production: <https://inventory-app-thimsin.vercel.app/>
 
-All data access is client-side through `services/inventoryService.ts`.
+It is a single-page app: all 14 screens render on `/` and the current screen is the URL hash
+(`/#inventory`). All data access is one `'use server'` module,
+`services/inventoryService.ts`, which queries Neon with `DATABASE_URL`.
 
-**There is no authentication.** See [Access control](#access-control) below before you deploy
-this anywhere.
+`CLAUDE.md` is the detailed project guide (architecture, folder layout, conventions, open issues).
+Read it before changing anything.
 
 ## Requirements
 
-- Node.js 20.9 or newer (Node 18 is not supported by Next.js 16)
-- A Supabase project with `supabase/schema.sql` applied
+- Node.js 20.9 or newer (Node 24 is what this project is developed on)
+- A Neon project with `neon/schema.sql` applied
 
 ## Getting started
 
 ```bash
 npm install
-cp .env.example .env.local   # then fill in the values
-npm run dev
+cp .env.example .env.local   # then fill in DATABASE_URL
+npm run dev                  # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Every page is reachable — there is no
-login screen and no session to create.
+Set up a new database by running `neon/schema.sql`, then `neon/seed.sql` for sample data, in the
+Neon SQL Editor or with `psql`. Both files are safe to re-run.
 
 ## Environment variables
 
-`.env.local` is gitignored. Vercel does not read it, so each variable must also be set in the
-Vercel project's environment settings.
+`.env.local` is gitignored. Vercel does not read it, so every variable must also be set in the
+Vercel project (Production and Preview).
 
 | Variable | Required | Notes |
 | --- | --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | yes | Project URL |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | yes | Browser-safe key |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | yes | Legacy alias, still read by `lib/supabase/{client,server}.ts` |
+| `DATABASE_URL` | yes | Neon connection string. Server-only: never prefix it `NEXT_PUBLIC_`. |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION` | for logo upload | Neon Object Storage (S3-compatible). Created with `neon config apply`. |
 
-The publishable key is designed to be public and ships in the client bundle. There is no
-server-side secret: no `SUPABASE_SERVICE_ROLE_KEY`, and nothing in the repo reads one.
+The `NEXT_PUBLIC_SUPABASE_*` entries in `.env.example` are legacy; the app does not read them.
 
-## Access control
+> `neon config apply` and `neon env pull` rewrite `.env.local` and reset `DATABASE_URL` to the
+> default `neondb` database. The app's data lives in `ictinventory`; set the path back afterwards.
 
-This application has **no authentication, no sessions, no roles and no server-side user.** It
-holds one credential — the publishable key — and every request it makes reaches PostgREST as the
-`anon` role.
+## Sign-in and access control
 
-`supabase/schema.sql` grants `anon` full read and write on all ten tables. **Those policies are
-not a security boundary.** They exist so the app functions. Anyone who reaches the Supabase
-project directly can read and write everything, because the key is public by design.
+`/login` checks a username and password against the `app_users` table. It is a **UX gate, not
+security**: success only sets a flag in the browser's `localStorage`, and the data is reachable
+through the server actions regardless. There are no roles, no sessions and no per-user attribution.
+Do not put anything private on the login page.
 
-The only gate is **Vercel Deployment Protection** (Project Settings → Deployment Protection),
-which 302s anonymous traffic to Vercel SSO:
+- The seed creates `admin` with the password `password123`. **Change it before real use:**
+  `NEW_PASSWORD='...' node scripts/reset-password.mjs admin` (PowerShell:
+  `$env:NEW_PASSWORD = '...'; node scripts/reset-password.mjs admin`).
+- Accounts are managed on the Users screen. Password hashes are never returned to the client.
 
-- while it is **on**, only users with an account in your Vercel team can open the app at all
-- if anyone turns it **off** to share a link, the inventory becomes world-writable at that URL,
-  and the Supabase project is reachable directly with the public key
+## Company branding
 
-There is no per-user identity, so `requests.requested_by` and the other free-text fields are text
-the UI types in — nothing validates or attributes them.
+Settings → Company information sets the company name, logo, address, phone, email and the login
+page subtitle. The name, logo, contact details and subtitle appear on `/login`. Logos are stored in
+the public-read `logos` bucket on Neon Object Storage.
 
-Two limits do survive in the schema:
+## Scripts
 
-- `DELETE` is withheld at the grant on `purchases`, `requests`, `audits` and `company_settings`,
-  because no screen deletes them. `items` and the reference tables keep it.
-- `authenticated` is revoked on every table, so an account left over from before is not a way in.
+| Command | What it does |
+| --- | --- |
+| `npm run dev` / `build` / `start` | Standard Next.js |
+| `npm run lint` | ESLint |
+| `npm run test:neon` | Live Neon connectivity check (needs `DATABASE_URL`) |
+| `npm run import:sheet` | Import items from the ICT Google Sheet. **Still targets the legacy Supabase project.** |
+| `node scripts/reset-password.mjs <user>` | Reset a sign-in password (`NEW_PASSWORD` env var) |
 
-## Database setup
-
-Run `supabase/schema.sql` in the Supabase SQL Editor, then `supabase/seed.sql` for sample data.
-
-The script generates two policies per table (`read`, `write`) inside one `DO` block rather than
-hand-writing thirty-six, and is re-runnable: it drops its own policies by name and retires the
-older role-ladder and public-access ones.
-
-Running it makes the boundary match this repo. Until then, the live project holds whatever the
-previous run created — measured 2026-10-06, anon *can* read rows, but only `items` still has any
-data (2 rows; the other eight tables are empty), so also run `supabase/seed.sql` if you want a
-populated app.
-
-Run `npm run check` before deploying. `check:rls` reads the policies back out of
-`supabase/schema.sql` and fails if a table is left uncovered, if the grants and the policies
-disagree, if `DELETE` leaks onto a table nothing deletes from, or if a role-ladder construct or a
-`FOR ALL` catch-all comes back.
-
-## Deploying to Vercel
-
-See [deploy.md](deploy.md) for the full ordered checklist.
-
-Push to GitHub, then import the repository at [vercel.com/new](https://vercel.com/new). The
-framework preset, build command (`npm run build`), and output directory are all detected
-automatically.
-
-Set the environment variables above in the project settings before the first deploy. Tick both
-**Production** and **Preview** so preview builds get them too.
-
-Leave **Deployment Protection on** while deciding how this is meant to be shared — it is the only
-thing standing between a public URL and a fully open inventory. If it must go off for non-Vercel
-users to see the app, an authentication layer has to be built first; configuration alone cannot
-replace it, because row level security has no identity to check.
-
-### Automatic deployments
-
-Git integration needs no further configuration once the repository is imported:
-
-- every push to `main` produces a new production deployment
-- every pull request gets an isolated preview URL
-- the Node version comes from `engines.node` in `package.json`
-
-## Verifying a release
+## Verifying a change
 
 ```bash
-npm run check    # check:env + check:rls
 npm run lint
 npx tsc --noEmit
 npm run build
+npm run test:neon
 ```
 
-`GET /api/supabase-test` reports connectivity and row counts against the configured project.
-It is unauthenticated and returns sample rows, so do not treat it as something to leave exposed
-for long — nothing in the app calls it.
+There is deliberately no test framework. `npm run check` and `npm run smoke` target the legacy
+Supabase files only and say nothing about the Neon data path.
+
+## Deploying
+
+Pushing to `main` deploys to Vercel. See [deploy.md](deploy.md) for the checklist.
