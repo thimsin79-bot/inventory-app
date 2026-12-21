@@ -14,7 +14,7 @@ type Result<T> = {
 type State<T> = Result<T> & { reload: () => void }
 
 /**
- * Runs an async Supabase loader and tracks loading/error/data state.
+ * Runs an async data loader and tracks loading/error/data state.
  *
  * Refetches whenever `loader` identity changes, so callers must pass a stable
  * function: either a module-level import (`useAsyncData(getCategories)`) or a

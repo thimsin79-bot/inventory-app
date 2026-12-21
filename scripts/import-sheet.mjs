@@ -5,11 +5,11 @@
 //
 // The sheet must be shared as "Anyone with the link" (Viewer). Rows are matched on
 // the ICT Code (items.barcode): codes already in the database are left alone, so
-// re-running is safe. Uses the publishable key from .env.local, like the app does.
+// re-running is safe. Writes to the Neon database named by DATABASE_URL in .env.local.
 // Maintenance History and Broken List tabs are not items and are not imported.
 
 import { readFileSync } from 'node:fs'
-import { createClient } from '@supabase/supabase-js'
+import { neon } from '@neondatabase/serverless'
 import { parseCsv } from '../utils/csv.ts'
 
 const SHEET_ID = process.env.SHEET_ID ?? '1z8mpX3R985RreT9uKKLwhpRuc87USJc6ruHfD-hDHJ4'
@@ -149,20 +149,20 @@ for (const [tab, category] of TABS) {
 }
 
 const e = env()
-const sb = createClient(e.NEXT_PUBLIC_SUPABASE_URL, e.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || e.NEXT_PUBLIC_SUPABASE_ANON_KEY, {
-  global: { fetch: fetchRetry },
-})
-const must = (r) => { if (r.error) throw r.error; return r.data }
+if (!e.DATABASE_URL) throw new Error('DATABASE_URL is not set in .env.local')
+const sql = neon(e.DATABASE_URL)
+const q = (text, params = []) => sql.query(text, params)
 
 const have = new Set()
 for (let i = 0; i < items.length; i += 100) {
   const codes = items.slice(i, i + 100).map((x) => x.barcode)
-  must(await sb.from('items').select('barcode').in('barcode', codes)).forEach((r) => have.add(r.barcode))
+  const rows = await q('SELECT barcode FROM public.items WHERE barcode = ANY($1)', [codes])
+  rows.forEach((r) => have.add(r.barcode))
 }
 const fresh = items.filter((x) => !have.has(x.barcode))
 
-const cats = must(await sb.from('categories').select('id,name'))
-const sups = must(await sb.from('suppliers').select('id,company'))
+const cats = await q('SELECT id, name FROM public.categories')
+const sups = await q('SELECT id, company FROM public.suppliers')
 const find = (list, key, v) => list.find((x) => x[key].toLowerCase() === v.toLowerCase())
 const newCats = [...new Set(fresh.map((x) => x.category))].filter((n) => !find(cats, 'name', n))
 const newSups = [...new Set(fresh.map((x) => x.supplier).filter(Boolean))].filter((n) => !find(sups, 'company', n))
@@ -182,16 +182,29 @@ if (!apply) {
 // Same id shape as nextId() in services/inventoryService.ts
 const A = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
 const id = (p) => `${p}-${Array.from({ length: 4 }, () => A[Math.floor(Math.random() * A.length)]).join('')}`
-for (const name of newCats) cats.push(must(await sb.from('categories').insert({ id: id('CAT'), name }).select().single()))
-for (const company of newSups) sups.push(must(await sb.from('suppliers').insert({ id: id('SUP'), company }).select().single()))
+for (const name of newCats) {
+  const [row] = await q('INSERT INTO public.categories (id, name) VALUES ($1, $2) RETURNING id, name', [id('CAT'), name])
+  cats.push(row)
+}
+for (const company of newSups) {
+  const [row] = await q('INSERT INTO public.suppliers (id, company) VALUES ($1, $2) RETURNING id, company', [id('SUP'), company])
+  sups.push(row)
+}
 
+const COLS = ['barcode', 'name', 'category_id', 'brand', 'model', 'serial_number', 'unit', 'cost', 'price', 'qty', 'supplier_id', 'department_location', 'location', 'purchase_date', 'remark']
 let added = 0
-for (let i = 0; i < fresh.length; i += 100) {
-  const rows = fresh.slice(i, i + 100).map(({ category, supplier, ...rest }) => ({
+for (let i = 0; i < fresh.length; i += 50) {
+  const rows = fresh.slice(i, i + 50).map(({ category, supplier, ...rest }) => ({
     ...rest,
     category_id: find(cats, 'name', category)?.id ?? null,
     supplier_id: supplier ? (find(sups, 'company', supplier)?.id ?? null) : null,
   }))
-  added += must(await sb.from('items').insert(rows).select('barcode')).length
+  const params = []
+  const values = rows.map((r) => '(' + COLS.map((c) => { params.push(r[c] ?? null); return '$' + params.length }).join(', ') + ')')
+  const inserted = await q(
+    `INSERT INTO public.items (${COLS.join(', ')}) VALUES ${values.join(', ')} ON CONFLICT (barcode) DO NOTHING RETURNING barcode`,
+    params,
+  )
+  added += inserted.length
 }
 console.log(`\nAdded ${added} item(s).`)

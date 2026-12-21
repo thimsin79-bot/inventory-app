@@ -36,8 +36,6 @@ Vercel project (Production and Preview).
 | `DATABASE_URL` | yes | Neon connection string. Server-only: never prefix it `NEXT_PUBLIC_`. |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION` | for logo upload | Neon Object Storage (S3-compatible). Created with `neon config apply`. |
 
-The `NEXT_PUBLIC_SUPABASE_*` entries in `.env.example` are legacy; the app does not read them.
-
 > `neon config apply` and `neon env pull` rewrite `.env.local` and reset `DATABASE_URL` to the
 > default `neondb` database. The app's data lives in `ictinventory`; set the path back afterwards.
 
@@ -66,7 +64,7 @@ the public-read `logos` bucket on Neon Object Storage.
 | `npm run dev` / `build` / `start` | Standard Next.js |
 | `npm run lint` | ESLint |
 | `npm run test:neon` | Live Neon connectivity check (needs `DATABASE_URL`) |
-| `npm run import:sheet` | Import items from the ICT Google Sheet. **Still targets the legacy Supabase project.** |
+| `npm run import:sheet` | Import items from the ICT Google Sheet into Neon. Dry run by default; `-- --apply` writes. |
 | `node scripts/reset-password.mjs <user>` | Reset a sign-in password (`NEW_PASSWORD` env var) |
 
 ## Verifying a change
@@ -78,8 +76,7 @@ npm run build
 npm run test:neon
 ```
 
-There is deliberately no test framework. `npm run check` and `npm run smoke` target the legacy
-Supabase files only and say nothing about the Neon data path.
+There is deliberately no test framework.
 
 ## Deploying
 

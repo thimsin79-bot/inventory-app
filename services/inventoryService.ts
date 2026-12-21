@@ -23,7 +23,7 @@ function pad(v: number): string {
 }
 
 // The driver parses DATE columns into local-midnight Dates; the app expects
-// 'YYYY-MM-DD' strings (and ISO strings for timestamps), as in the Supabase era.
+// 'YYYY-MM-DD' strings (and ISO strings for timestamps).
 function serializeDate(d: Date): string | null {
   if (Number.isNaN(d.getTime())) return null
   if (d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0 && d.getMilliseconds() === 0) {
