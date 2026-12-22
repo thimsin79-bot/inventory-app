@@ -66,6 +66,8 @@ export default function InventoryPage() {
   const [deleting, setDeleting] = useState<ItemRow | null>(null)
   const [printAll, setPrintAll] = useState(false)
   const [cameraOpen, setCameraOpen] = useState(false)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const returnToSearchRef = useRef(false)
   const printedAtRef = useRef<HTMLParagraphElement>(null)
   const [viewing, setViewing] = useState<ItemRow | null>(null)
   const [moving, setMoving] = useState<ItemRow | null>(null)
@@ -88,6 +90,15 @@ export default function InventoryPage() {
     remark: '',
   })
   const [maintainErrors, setMaintainErrors] = useState<Partial<Record<'item_name' | 'date' | 'cost', string>>>({})
+
+  // After a scan opens a dialog, the cursor goes back to the search box once every dialog is closed,
+  // so the next scan can go straight in.
+  useEffect(() => {
+    if (!returnToSearchRef.current) return
+    if (creating || editing || viewing || deleting || moving || maintaining || cameraOpen) return
+    returnToSearchRef.current = false
+    searchRef.current?.focus()
+  }, [creating, editing, viewing, deleting, moving, maintaining, cameraOpen])
 
   const loadItems = useCallback(
     () => getInventoryItems({ categoryId, search, purchaseDate }) as Promise<ItemRow[]>,
@@ -139,6 +150,7 @@ export default function InventoryPage() {
   async function handleScanEnter(code: string) {
     const q = code.trim()
     if (!q) return
+    returnToSearchRef.current = true
     try {
       const matches = (await getInventoryItems({ search: q })) as ItemRow[]
       const key = (s: string | null) => (s ?? '').replace(/\s+/g, '').toLowerCase()
@@ -380,6 +392,7 @@ export default function InventoryPage() {
           <>
             <Input
               value={search}
+              ref={searchRef}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {

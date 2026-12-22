@@ -1,4 +1,4 @@
-import type { ReactNode, ButtonHTMLAttributes, InputHTMLAttributes, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react'
+import type { ReactNode, ButtonHTMLAttributes, ComponentPropsWithRef, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react'
 
 const fieldBase =
   'w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 ' +
@@ -53,7 +53,7 @@ export function Label({ children, htmlFor, className = '' }: { children: ReactNo
   )
 }
 
-export function Input({ className = '', ...props }: InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className = '', ...props }: ComponentPropsWithRef<'input'>) {
   return <input {...props} className={`${fieldBase} ${className}`} />
 }
 
