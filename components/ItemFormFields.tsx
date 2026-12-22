@@ -146,6 +146,7 @@ export function ItemFormFields({
         <div className="flex gap-2">
           <Input
             id="item-serial"
+            autoFocus
             value={form.serial_number}
             onChange={(e) => set('serial_number', e.target.value)}
             onKeyDown={(e) => {
