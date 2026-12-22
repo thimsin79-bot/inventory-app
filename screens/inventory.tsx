@@ -132,6 +132,29 @@ export default function InventoryPage() {
     setEditing(row)
   }
 
+  // A scanner in the search box sends the code then Enter. If an item already has that
+  // serial or ICT code, open its View dialog; otherwise open New item with the serial filled in.
+  async function handleScanEnter(code: string) {
+    const q = code.trim()
+    if (!q) return
+    try {
+      const matches = (await getInventoryItems({ search: q })) as ItemRow[]
+      const key = (s: string | null) => (s ?? '').replace(/\s+/g, '').toLowerCase()
+      const hit = matches.find((r) => key(r.serial_number) === key(q) || key(r.barcode) === key(q))
+      setSearch('')
+      if (hit) {
+        setViewing(hit)
+        return
+      }
+      setForm({ ...EMPTY_ITEM, serial_number: q })
+      setFormErrors({})
+      setActionError(null)
+      setCreating(true)
+    } catch (e) {
+      setActionError(errorMessage(e))
+    }
+  }
+
   async function submitItem() {
     const { errors, row } = itemFormToRow(form)
     setFormErrors(errors)
@@ -356,7 +379,13 @@ export default function InventoryPage() {
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name, barcode, brand…"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  void handleScanEnter(e.currentTarget.value)
+                }
+              }}
+              placeholder="Search name, barcode, brand… or scan"
               className="sm:w-64"
               aria-label="Search items"
             />
