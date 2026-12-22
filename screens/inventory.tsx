@@ -21,6 +21,7 @@ import { useAsyncData } from '@/hooks/useAsyncData'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { DataTable, type Column } from '@/components/DataTable'
 import { Modal } from '@/components/Modal'
+import { CameraScanner } from '@/components/CameraScanner'
 import { ItemDetails } from '@/components/ItemDetails'
 import { RowActions } from '@/components/RowActions'
 import { Button, Card, EmptyState, Field, Input, Notice, PageHeader, Select, Badge, SegmentedStatus, Textarea } from '@/components/ui'
@@ -64,6 +65,7 @@ export default function InventoryPage() {
   const [creating, setCreating] = useState(false)
   const [deleting, setDeleting] = useState<ItemRow | null>(null)
   const [printAll, setPrintAll] = useState(false)
+  const [cameraOpen, setCameraOpen] = useState(false)
   const printedAtRef = useRef<HTMLParagraphElement>(null)
   const [viewing, setViewing] = useState<ItemRow | null>(null)
   const [moving, setMoving] = useState<ItemRow | null>(null)
@@ -418,6 +420,9 @@ export default function InventoryPage() {
             <Button variant="secondary" onClick={handlePrint} disabled={!items.data?.length}>
               Print
             </Button>
+            <Button variant="secondary" onClick={() => setCameraOpen(true)} title="Scan a barcode with this device's camera">
+              Camera scan
+            </Button>
             <Button variant="primary" onClick={openCreate}>
               New item
             </Button>
@@ -469,6 +474,16 @@ export default function InventoryPage() {
           />
         </Card>
       </AsyncBoundary>
+
+      {cameraOpen && (
+        <CameraScanner
+          onClose={() => setCameraOpen(false)}
+          onDetected={(code) => {
+            setCameraOpen(false)
+            void handleScanEnter(code)
+          }}
+        />
+      )}
 
       <Modal
         open={creating || editing !== null}
