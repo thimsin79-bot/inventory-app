@@ -417,14 +417,25 @@ export default function InventoryPage() {
                 </option>
               ))}
             </Select>
-            <Input
-              type="date"
-              value={purchaseDate}
-              onChange={(e) => setPurchaseDate(e.target.value)}
-              aria-label="Filter by purchase date"
-              className="sm:w-40"
-              title="Filter by date of purchase"
-            />
+            <div className="group relative w-full sm:w-40">
+              {/* An empty date input shows raw day-month-year dashes; this label replaces them until a date is picked or the field is focused. */}
+              {!purchaseDate && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-zinc-400 group-focus-within:hidden"
+                >
+                  Purchase date
+                </span>
+              )}
+              <Input
+                type="date"
+                value={purchaseDate}
+                onChange={(e) => setPurchaseDate(e.target.value)}
+                aria-label="Filter by purchase date"
+                className={purchaseDate ? 'w-full' : 'w-full text-transparent focus:text-zinc-900 dark:focus:text-zinc-100'}
+                title="Filter by date of purchase"
+              />
+            </div>
             {purchaseDate && (
               <Button size="sm" variant="secondary" onClick={() => setPurchaseDate('')}>
                 Clear date
