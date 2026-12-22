@@ -1,7 +1,15 @@
 'use client'
 
 import type { Tables, Inserts } from '@/types/database.types'
-import { Field, Input, Select, Textarea } from './ui'
+import { Button, Field, Input, Select, Textarea } from './ui'
+
+// A USB or Bluetooth barcode scanner types the code into the focused field and presses Enter.
+// Enter moves on to Quantity instead of doing anything else; trailing spaces are trimmed on save.
+function focusField(id: string, select = false) {
+  const el = document.getElementById(id) as HTMLInputElement | null
+  el?.focus()
+  if (select) el?.select()
+}
 
 export type ItemFormState = {
   name: string
@@ -134,8 +142,26 @@ export function ItemFormFields({
         <Input id="item-model" value={form.model} onChange={(e) => set('model', e.target.value)} placeholder="Optional" />
       </Field>
       
-      <Field label="Serial Number" error={errors.serial_number} htmlFor="item-serial">
-        <Input id="item-serial" value={form.serial_number} onChange={(e) => set('serial_number', e.target.value)} placeholder="Optional" />
+      <Field label="Serial Number" error={errors.serial_number} htmlFor="item-serial" hint="Scan the barcode, or type it">
+        <div className="flex gap-2">
+          <Input
+            id="item-serial"
+            value={form.serial_number}
+            onChange={(e) => set('serial_number', e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                focusField('item-qty', true)
+              }
+            }}
+            placeholder="Optional"
+            autoComplete="off"
+            className="min-w-0 flex-1"
+          />
+          <Button size="sm" variant="secondary" onClick={() => focusField('item-serial', true)} title="Put the cursor in the serial field, ready for a scan">
+            Scan
+          </Button>
+        </div>
       </Field>
       <Field label="Quantity" error={errors.qty} htmlFor="item-qty" required>
         <Input id="item-qty" type="number" step="1" min="0" value={form.qty} onChange={(e) => set('qty', e.target.value)} />
