@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { getDepartments, createDepartment, updateDepartment, deleteDepartment } from '@/services/inventoryService'
+import { getDepartments, createDepartment, updateDepartment, deleteDepartment, isNameTaken } from '@/services/inventoryService'
 import type { Tables } from '@/types/database.types'
 import { errorMessage } from '@/utils/errors'
 import { useAsyncData } from '@/hooks/useAsyncData'
@@ -57,6 +57,10 @@ export default function DepartmentsPage() {
     setBusy(true)
     setFormError(null)
     try {
+      if (await isNameTaken('department', form.name, editing?.id)) {
+        setNameError('A department with this name already exists.')
+        return
+      }
       const values = { name: form.name.trim(), head: form.head.trim() || null }
       if (editing) {
         await updateDepartment(editing.id, values)

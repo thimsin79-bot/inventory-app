@@ -7,7 +7,7 @@ import {
   updateRequestStatus,
   getDepartments,
   getInventoryItems,
-  updateItem,
+  adjustItemQty,
 } from '@/services/inventoryService'
 import type { Tables } from '@/types/database.types'
 import { errorMessage } from '@/utils/errors'
@@ -95,7 +95,7 @@ export default function StockOutPage() {
     setBusy(true)
     setError(null)
     try {
-      await updateItem(item.id, { qty: item.qty - row.qty })
+      if (!(await adjustItemQty(item.id, -row.qty))) throw new Error('Not enough stock. It may have just changed, so refresh and try again.')
       await updateRequestStatus(row.id, 'Issued')
       setNotice(`Issued ${row.qty} ${item.unit} of ${item.name}`)
       requests.reload()
@@ -124,7 +124,7 @@ export default function StockOutPage() {
     setBusy(true)
     setFormError(null)
     try {
-      await updateItem(selectedItem.id, { qty: selectedItem.qty - qty })
+      if (!(await adjustItemQty(selectedItem.id, -qty))) throw new Error('Not enough stock. It may have just changed, so refresh and try again.')
       await createRequest({
         dept: form.dept,
         item_name: selectedItem.name,

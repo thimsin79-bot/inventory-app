@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { getSuppliers, createSupplier, updateSupplier, deleteSupplier } from '@/services/inventoryService'
+import { getSuppliers, createSupplier, updateSupplier, deleteSupplier, isNameTaken } from '@/services/inventoryService'
 import type { Tables } from '@/types/database.types'
 import { errorMessage } from '@/utils/errors'
 import { useAsyncData } from '@/hooks/useAsyncData'
@@ -68,6 +68,10 @@ export default function SuppliersPage() {
     setBusy(true)
     setFormError(null)
     try {
+      if (await isNameTaken('supplier', form.company, editing?.id)) {
+        setFormErrors({ company: 'A supplier with this name already exists.' })
+        return
+      }
       const values = {
         company: form.company.trim(),
         contact: form.contact.trim() || null,

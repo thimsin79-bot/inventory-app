@@ -1,82 +1,78 @@
 'use server'
 
 // Server actions: runs only on the server so DATABASE_URL never reaches the browser.
-import { neon } from '@neondatabase/serverless'
+// Every export of this file must be an async function (a 'use server' rule); shared helpers live
+// in ./db.ts. Layout: items, categories, suppliers, departments, purchases, requests,
+// maintenance, company settings (+ logo), login users.
 import type { Inserts, Tables, Updates } from '@/types/database.types'
+import { exec, joinedJson, likePattern, many, nextId, one, setClauses, todayIso, type Row } from './db'
 
-type Row = Record<string, unknown>
+// ---------------------------------------------------------------------------
+// Shared SQL fragments
+// ---------------------------------------------------------------------------
 
-function getSql() {
-  const url = process.env.DATABASE_URL
-  if (!url) throw new Error('DATABASE_URL is not configured')
-  return neon(url)
+const CATEGORY_JSON = joinedJson('c', ['id', 'name', 'description', 'created_at', 'updated_at'])
+const WAREHOUSE_JSON = joinedJson('w', ['id', 'name', 'location', 'manager', 'capacity', 'created_at', 'updated_at'])
+const SUPPLIER_JSON = joinedJson('s', ['id', 'company', 'contact', 'phone', 'email', 'address', 'created_at', 'updated_at'])
+
+const touch = <T extends object>(updates: T): Row => ({ ...updates, updated_at: new Date().toISOString() })
+
+// ---------------------------------------------------------------------------
+// Duplicate protection
+//
+// Serial numbers and category / supplier / department names must be unique (ignoring case and
+// surrounding spaces). The screens call the find/is… actions first to show a friendly message
+// (errors thrown from a server action are masked in production); the create/update functions
+// enforce the same rule, so a duplicate can never be saved even if a screen skips the check.
+// ---------------------------------------------------------------------------
+
+type NameKind = 'category' | 'supplier' | 'department'
+
+const NAME_TABLES: Record<NameKind, { table: string; column: string }> = {
+  category: { table: 'categories', column: 'name' },
+  supplier: { table: 'suppliers', column: 'company' },
+  department: { table: 'departments', column: 'name' },
 }
 
-function n(v: unknown): number {
-  if (typeof v === 'number') return v
-  if (typeof v === 'string' && v.trim() !== '' && !Number.isNaN(Number(v))) return Number(v)
-  return 0
+export type DuplicateItem = { barcode: string; name: string }
+
+/** The other item that already uses this serial number, or null when it is free. */
+export async function findDuplicateSerial(serial: string, excludeId?: string): Promise<DuplicateItem | null> {
+  const value = serial.trim()
+  if (!value) return null
+  const rows = await many<DuplicateItem>(
+    `SELECT barcode, name FROM public.items
+     WHERE upper(trim(serial_number)) = upper($1) AND ($2::text IS NULL OR id::text <> $2) LIMIT 1`,
+    [value, excludeId ?? null],
+  )
+  return rows[0] ?? null
 }
 
-function pad(v: number): string {
-  return String(v).padStart(2, '0')
+/** True when another category / supplier / department already has this name. */
+export async function isNameTaken(kind: NameKind, name: string, excludeId?: string): Promise<boolean> {
+  const value = name.trim()
+  if (!value) return false
+  const { table, column } = NAME_TABLES[kind]
+  const rows = await many<Row>(
+    `SELECT 1 AS taken FROM public.${table}
+     WHERE lower(trim(${column})) = lower($1) AND ($2::text IS NULL OR id <> $2) LIMIT 1`,
+    [value, excludeId ?? null],
+  )
+  return rows.length > 0
 }
 
-// The driver parses DATE columns into local-midnight Dates; the app expects
-// 'YYYY-MM-DD' strings (and ISO strings for timestamps).
-function serializeDate(d: Date): string | null {
-  if (Number.isNaN(d.getTime())) return null
-  if (d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0 && d.getMilliseconds() === 0) {
-    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
-  }
-  return d.toISOString()
+async function assertNameFree(kind: NameKind, name: string | null | undefined, excludeId?: string) {
+  if (name && (await isNameTaken(kind, name, excludeId))) throw new Error(`A ${kind} named "${name.trim()}" already exists.`)
 }
 
-function normalizeRow(row: Row): Row {
-  const r = { ...row }
-  for (const k of ['cost', 'price', 'min_qty', 'qty', 'capacity', 'items_count', 'total']) {
-    if (k in r && r[k] !== null && r[k] !== undefined) r[k] = n(r[k])
-  }
-  for (const k of Object.keys(r)) {
-    if (r[k] instanceof Date) r[k] = serializeDate(r[k] as Date)
-  }
-  return r
+async function assertSerialFree(serial: string | null | undefined, excludeId?: string) {
+  const dup = serial ? await findDuplicateSerial(serial, excludeId) : null
+  if (dup) throw new Error(`Serial number ${serial?.trim()} is already used by ${dup.name} (${dup.barcode}).`)
 }
 
-function normalizeRows<T extends Row>(rows: T[]): T[] {
-  return rows.map((r) => normalizeRow(r) as T)
-}
-
-function nextId(prefix: string, length: number): string {
-  const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
-  let out = ''
-  for (let i = 0; i < length; i++) out += alphabet[Math.floor(Math.random() * alphabet.length)]
-  return prefix + '-' + out
-}
-
-function setClauses(updates: Row): { sql: string; values: unknown[] } {
-  const keys = Object.keys(updates).filter((k) => updates[k] !== undefined)
-  const values = keys.map((k) => updates[k])
-  const sql = keys.map((k, i) => '"' + k + '" = $' + (i + 1)).join(', ')
-  return { sql, values }
-}
-
-async function one<T extends Row>(query: string, params: unknown[] = []): Promise<T> {
-  const sql = getSql()
-  const rows = normalizeRows((await sql.query(query, params)) as T[])
-  if (!rows[0]) throw new Error('Not found')
-  return rows[0]
-}
-
-async function many<T extends Row>(query: string, params: unknown[] = []): Promise<T[]> {
-  const sql = getSql()
-  return normalizeRows((await sql.query(query, params)) as T[])
-}
-
-async function exec(query: string, params: unknown[] = []): Promise<void> {
-  const sql = getSql()
-  await sql.query(query, params)
-}
+// ---------------------------------------------------------------------------
+// Items
+// ---------------------------------------------------------------------------
 
 export type InventoryItem = Tables<'items'> & {
   category: Tables<'categories'> | null
@@ -91,65 +87,97 @@ export async function getInventoryItems(options?: {
 }): Promise<InventoryItem[]> {
   const where: string[] = []
   const params: unknown[] = []
-  if (options?.categoryId && options.categoryId !== 'all') {
-    params.push(options.categoryId)
-    where.push(`i.category_id = $${params.length}`)
+  const bind = (value: unknown) => `$${params.push(value)}`
+
+  if (options?.categoryId && options.categoryId !== 'all') where.push(`i.category_id = ${bind(options.categoryId)}`)
+  if (options?.search?.trim()) {
+    const p = bind(likePattern(options.search.trim()))
+    const columns = ['name', 'barcode', 'brand', 'model', 'serial_number', 'location', 'department_location']
+    where.push(`(${columns.map((c) => `i.${c} ILIKE ${p}`).join(' OR ')})`)
   }
-  if (options?.search) {
-    params.push(`%${options.search}%`)
-    const p = `$${params.length}`
-    where.push(`(i.name ILIKE ${p} OR i.barcode ILIKE ${p} OR i.brand ILIKE ${p})`)
-  }
-  if (options?.purchaseDate) {
-    params.push(options.purchaseDate)
-    where.push(`i.purchase_date = $${params.length}`)
-  }
-  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : ''
-  const rows = await many<InventoryItem>(
-    `SELECT i.*,
-      CASE WHEN c.id IS NULL THEN NULL ELSE jsonb_build_object('id',c.id,'name',c.name,'description',c.description,'created_at',c.created_at,'updated_at',c.updated_at) END AS category,
-      CASE WHEN w.id IS NULL THEN NULL ELSE jsonb_build_object('id',w.id,'name',w.name,'location',w.location,'manager',w.manager,'capacity',w.capacity,'created_at',w.created_at,'updated_at',w.updated_at) END AS warehouse,
-      CASE WHEN s.id IS NULL THEN NULL ELSE jsonb_build_object('id',s.id,'company',s.company,'contact',s.contact,'phone',s.phone,'email',s.email,'address',s.address,'created_at',s.created_at,'updated_at',s.updated_at) END AS supplier
+  if (options?.purchaseDate) where.push(`i.purchase_date = ${bind(options.purchaseDate)}`)
+
+  return many<InventoryItem>(
+    `SELECT i.*, ${CATEGORY_JSON} AS category, ${WAREHOUSE_JSON} AS warehouse, ${SUPPLIER_JSON} AS supplier
      FROM public.items i
      LEFT JOIN public.categories c ON c.id = i.category_id
      LEFT JOIN public.warehouses w ON w.id = i.warehouse_id
      LEFT JOIN public.suppliers s ON s.id = i.supplier_id
-     ${whereSql}
+     ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
      ORDER BY i.name ASC`,
     params,
   )
-  return normalizeRows(rows)
 }
 
-export async function getItemByBarcode(barcode: string) {
-  const row = await one<Row>(
-    `SELECT i.*,
-      CASE WHEN c.id IS NULL THEN NULL ELSE jsonb_build_object('id',c.id,'name',c.name,'description',c.description,'created_at',c.created_at,'updated_at',c.updated_at) END AS category,
-      CASE WHEN w.id IS NULL THEN NULL ELSE jsonb_build_object('id',w.id,'name',w.name,'location',w.location,'manager',w.manager,'capacity',w.capacity,'created_at',w.created_at,'updated_at',w.updated_at) END AS warehouse
-     FROM public.items i
-     LEFT JOIN public.categories c ON c.id = i.category_id
-     LEFT JOIN public.warehouses w ON w.id = i.warehouse_id
-     WHERE i.barcode = $1 LIMIT 1`,
-    [barcode],
+/** Next free ICT code (SCH000123 style). */
+export async function nextBarcode(): Promise<string> {
+  const rows = await many<{ barcode: string }>(
+    `SELECT barcode FROM public.items WHERE barcode LIKE 'SCH%' ORDER BY barcode DESC LIMIT 1`,
   )
-  return normalizeRow(row)
+  const highest = Number.parseInt((rows[0]?.barcode ?? '').slice(3), 10)
+  return `SCH${String(Number.isNaN(highest) ? 1 : highest + 1).padStart(6, '0')}`
 }
+
+export async function createItem(item: Inserts<'items'>) {
+  await assertSerialFree(item.serial_number)
+  return one<Row>(
+    `INSERT INTO public.items (barcode,name,category_id,brand,model,description,serial_number,unit,cost,price,min_qty,qty,warehouse_id,supplier_id,department_location,location,purchase_date,remark,status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
+    [
+      item.barcode, item.name, item.category_id ?? null, item.brand ?? null, item.model ?? null,
+      item.description ?? null, item.serial_number ?? null, item.unit ?? 'Pc', item.cost ?? 0,
+      item.price ?? 0, item.min_qty ?? 0, item.qty ?? 0, item.warehouse_id ?? null,
+      item.supplier_id ?? null, item.department_location ?? null, item.location ?? null,
+      item.purchase_date ?? null, item.remark ?? null, item.status ?? 'Active',
+    ],
+  )
+}
+
+export async function updateItem(id: string, updates: Updates<'items'>) {
+  if (updates.serial_number !== undefined) await assertSerialFree(updates.serial_number, id)
+  const { sql, values } = setClauses(touch(updates))
+  return one<Row>(`UPDATE public.items SET ${sql} WHERE id = $${values.length + 1} RETURNING *`, [...values, id])
+}
+
+/**
+ * Add `delta` (negative to remove) to an item's quantity in one atomic statement, so two people
+ * changing stock at the same moment never overwrite each other. Returns null, and changes
+ * nothing, when the item is gone or there is not enough stock.
+ */
+export async function adjustItemQty(id: string, delta: number, minQty?: number) {
+  const rows = await many<Row>(
+    `UPDATE public.items
+     SET qty = qty + $1, min_qty = COALESCE($3, min_qty), updated_at = now()
+     WHERE id = $2 AND qty + $1 >= 0 RETURNING *`,
+    [delta, id, minQty ?? null],
+  )
+  return rows[0] ?? null
+}
+
+export async function deleteItem(id: string) {
+  await exec(`DELETE FROM public.items WHERE id = $1`, [id])
+  return true
+}
+
+// ---------------------------------------------------------------------------
+// Categories, suppliers, departments (reference data)
+// ---------------------------------------------------------------------------
 
 export async function getCategories() {
   return many<Tables<'categories'>>(`SELECT * FROM public.categories ORDER BY name ASC`)
 }
 
 export async function createCategory(category: Inserts<'categories'>) {
-  const id = nextId('CAT', 4)
+  await assertNameFree('category', category.name)
   return one<Tables<'categories'>>(
     `INSERT INTO public.categories (id, name, description) VALUES ($1,$2,$3) RETURNING *`,
-    [id, category.name, category.description ?? null],
+    [nextId('CAT', 4), category.name, category.description ?? null],
   )
 }
 
 export async function updateCategory(id: string, updates: Updates<'categories'>) {
-  const data = { ...updates, updated_at: new Date().toISOString() }
-  const { sql, values } = setClauses(data as Row)
+  await assertNameFree('category', updates.name, id)
+  const { sql, values } = setClauses(touch(updates))
   return one<Tables<'categories'>>(`UPDATE public.categories SET ${sql} WHERE id = $${values.length + 1} RETURNING *`, [...values, id])
 }
 
@@ -167,16 +195,16 @@ export async function getSuppliers() {
 }
 
 export async function createSupplier(supplier: Inserts<'suppliers'>) {
-  const id = nextId('SUP', 4)
+  await assertNameFree('supplier', supplier.company)
   return one<Tables<'suppliers'>>(
     `INSERT INTO public.suppliers (id, company, contact, phone, email, address) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-    [id, supplier.company, supplier.contact ?? null, supplier.phone ?? null, supplier.email ?? null, supplier.address ?? null],
+    [nextId('SUP', 4), supplier.company, supplier.contact ?? null, supplier.phone ?? null, supplier.email ?? null, supplier.address ?? null],
   )
 }
 
 export async function updateSupplier(id: string, updates: Updates<'suppliers'>) {
-  const data = { ...updates, updated_at: new Date().toISOString() }
-  const { sql, values } = setClauses(data as Row)
+  await assertNameFree('supplier', updates.company, id)
+  const { sql, values } = setClauses(touch(updates))
   return one<Tables<'suppliers'>>(`UPDATE public.suppliers SET ${sql} WHERE id = $${values.length + 1} RETURNING *`, [...values, id])
 }
 
@@ -185,9 +213,32 @@ export async function deleteSupplier(id: string) {
   return true
 }
 
-export async function getRequests() {
-  return many<Tables<'requests'>>(`SELECT * FROM public.requests ORDER BY date DESC`)
+export async function getDepartments() {
+  return many<Tables<'departments'>>(`SELECT * FROM public.departments ORDER BY name ASC`)
 }
+
+export async function createDepartment(department: Inserts<'departments'>) {
+  await assertNameFree('department', department.name)
+  return one<Tables<'departments'>>(
+    `INSERT INTO public.departments (id,name,head) VALUES ($1,$2,$3) RETURNING *`,
+    [nextId('DEP', 4), department.name, department.head ?? null],
+  )
+}
+
+export async function updateDepartment(id: string, updates: Updates<'departments'>) {
+  await assertNameFree('department', updates.name, id)
+  const { sql, values } = setClauses(touch(updates))
+  return one<Tables<'departments'>>(`UPDATE public.departments SET ${sql} WHERE id = $${values.length + 1} RETURNING *`, [...values, id])
+}
+
+export async function deleteDepartment(id: string) {
+  await exec(`DELETE FROM public.departments WHERE id = $1`, [id])
+  return true
+}
+
+// ---------------------------------------------------------------------------
+// Dashboard
+// ---------------------------------------------------------------------------
 
 export type DashboardItem = Pick<
   Tables<'items'>,
@@ -199,10 +250,9 @@ export type DashboardRequest = Pick<
   'id' | 'dept' | 'item_name' | 'qty' | 'date' | 'requested_by' | 'status'
 >
 
-export type DashboardPurchase = Pick<
-  Tables<'purchases'>,
-  'id' | 'date' | 'invoice' | 'total' | 'status'
-> & { supplier: { company: string } | null }
+export type DashboardPurchase = Pick<Tables<'purchases'>, 'id' | 'date' | 'invoice' | 'total' | 'status'> & {
+  supplier: { company: string } | null
+}
 
 export async function getDashboardData() {
   const [items, requests, purchases] = await Promise.all([
@@ -214,163 +264,75 @@ export async function getDashboardData() {
       FROM public.purchases p LEFT JOIN public.suppliers s ON s.id = p.supplier_id ORDER BY p.date DESC`),
   ])
   return {
-    items: normalizeRows(items) as unknown as DashboardItem[],
-    requests: normalizeRows(requests) as unknown as DashboardRequest[],
-    purchases: normalizeRows(purchases) as unknown as DashboardPurchase[],
+    items: items as unknown as DashboardItem[],
+    requests: requests as unknown as DashboardRequest[],
+    purchases: purchases as unknown as DashboardPurchase[],
   }
 }
 
-export async function nextBarcode(): Promise<string> {
-  const rows = await many<{ barcode: string }>(`SELECT barcode FROM public.items WHERE barcode LIKE 'SCH%' ORDER BY barcode DESC LIMIT 1`)
-  const top = rows[0]?.barcode ?? ''
-  const highest = Number.parseInt(top.slice(3), 10)
-  const next = Number.isNaN(highest) ? 1 : highest + 1
-  return `SCH${String(next).padStart(6, '0')}`
-}
-
-export async function createItem(item: Inserts<'items'>) {
-  const r = item as Record<string, unknown>
-  return normalizeRow(await one<Row>(
-    `INSERT INTO public.items (barcode,name,category_id,brand,model,description,serial_number,unit,cost,price,min_qty,qty,warehouse_id,supplier_id,department_location,location,purchase_date,remark,status)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
-    [r.barcode,r.name,r.category_id ?? null,r.brand ?? null,r.model ?? null,r.description ?? null,r.serial_number ?? null,r.unit ?? 'Pc',r.cost ?? 0,r.price ?? 0,r.min_qty ?? 0,r.qty ?? 0,r.warehouse_id ?? null,r.supplier_id ?? null,r.department_location ?? null,r.location ?? null,r.purchase_date ?? null,r.remark ?? null,r.status ?? 'Active'],
-  ))
-}
-
-export async function updateItem(id: string, updates: Updates<'items'>) {
-  const data = { ...updates, updated_at: new Date().toISOString() } as Row
-  const { sql, values } = setClauses(data)
-  return normalizeRow(await one<Row>(`UPDATE public.items SET ${sql} WHERE id = $${values.length + 1} RETURNING *`, [...values, id]))
-}
-
-export async function deleteItem(id: string) {
-  await exec(`DELETE FROM public.items WHERE id = $1`, [id])
-  return true
-}
-
-export async function getDepartments() {
-  return many<Tables<'departments'>>(`SELECT * FROM public.departments ORDER BY name ASC`)
-}
-
-export async function createDepartment(department: Inserts<'departments'>) {
-  const id = nextId('DEP', 4)
-  return one<Tables<'departments'>>(`INSERT INTO public.departments (id,name,head) VALUES ($1,$2,$3) RETURNING *`, [id, department.name, department.head ?? null])
-}
-
-export async function updateDepartment(id: string, updates: Updates<'departments'>) {
-  const data = { ...updates, updated_at: new Date().toISOString() } as Row
-  const { sql, values } = setClauses(data)
-  return one<Tables<'departments'>>(`UPDATE public.departments SET ${sql} WHERE id = $${values.length + 1} RETURNING *`, [...values, id])
-}
-
-export async function deleteDepartment(id: string) {
-  await exec(`DELETE FROM public.departments WHERE id = $1`, [id])
-  return true
-}
+// ---------------------------------------------------------------------------
+// Purchases and requests
+// ---------------------------------------------------------------------------
 
 export async function getPurchases() {
-  const rows = await many<Row>(
-    `SELECT p.*, CASE WHEN s.id IS NULL THEN NULL ELSE jsonb_build_object('id',s.id,'company',s.company,'contact',s.contact,'phone',s.phone,'email',s.email,'address',s.address,'created_at',s.created_at,'updated_at',s.updated_at) END AS supplier
+  return many<Row>(
+    `SELECT p.*, ${SUPPLIER_JSON} AS supplier
      FROM public.purchases p LEFT JOIN public.suppliers s ON s.id = p.supplier_id ORDER BY p.date DESC`,
   )
-  return normalizeRows(rows)
 }
 
 export async function createPurchase(purchase: Inserts<'purchases'>) {
-  const year = new Date().getFullYear()
-  const id = nextId(`PO-${year}`, 4)
-  const r = purchase as Record<string, unknown>
-  return normalizeRow(await one<Row>(
+  const date = purchase.date ?? todayIso()
+  return one<Row>(
     `INSERT INTO public.purchases (id,supplier_id,date,invoice,items_count,total,status) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-    [id, r.supplier_id ?? null, r.date ?? new Date().toISOString().slice(0,10), r.invoice ?? null, r.items_count ?? 0, r.total ?? 0, r.status ?? 'Pending'],
-  ))
+    [nextId(`PO-${date.slice(0, 4)}`, 4), purchase.supplier_id ?? null, date, purchase.invoice ?? null, purchase.items_count ?? 0, purchase.total ?? 0, purchase.status ?? 'Pending'],
+  )
 }
 
 export async function updatePurchase(id: string, updates: Updates<'purchases'>) {
-  const { sql, values } = setClauses(updates as Row)
-  return normalizeRow(await one<Row>(`UPDATE public.purchases SET ${sql} WHERE id = $${values.length + 1} RETURNING *`, [...values, id]))
+  const { sql, values } = setClauses(updates)
+  return one<Row>(`UPDATE public.purchases SET ${sql} WHERE id = $${values.length + 1} RETURNING *`, [...values, id])
 }
+
+export async function getRequests() {
+  return many<Tables<'requests'>>(`SELECT * FROM public.requests ORDER BY date DESC`)
+}
+
+export async function createRequest(request: Inserts<'requests'>) {
+  return one<Row>(
+    `INSERT INTO public.requests (id,dept,item_name,qty,date,requested_by,status) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    [nextId('REQ', 5), request.dept, request.item_name, request.qty, request.date ?? todayIso(), request.requested_by, request.status ?? 'Pending'],
+  )
+}
+
+export async function updateRequestStatus(id: string, status: string) {
+  return one<Row>(`UPDATE public.requests SET status = $1 WHERE id = $2 RETURNING *`, [status, id])
+}
+
+// ---------------------------------------------------------------------------
+// Maintenance
+// ---------------------------------------------------------------------------
+
 export async function getMaintenance() {
-  const data = normalizeRows(await many<Row>(`SELECT * FROM public.maintenance ORDER BY date DESC`))
-  return data.map((row) => {
-    const raw = row as unknown as Record<string, unknown>
-    if (raw.description && typeof raw.description === 'string' && !raw.brand && !raw.model && !raw.category) {
-      const parts = raw.description.split(' | ')
-      const meta: Record<string, string> = {}
-      for (const part of parts) {
-        const colonIdx = part.indexOf(': ')
-        if (colonIdx !== -1) {
-          meta[part.slice(0, colonIdx).trim()] = part.slice(colonIdx + 2).trim()
-        }
-      }
-      return {
-        ...row,
-        brand: (raw.brand as string | null) ?? meta['Brand'] ?? null,
-        model: (raw.model as string | null) ?? meta['Model'] ?? null,
-        location: (raw.location as string | null) ?? meta['Location'] ?? null,
-        serial_number: (raw.serial_number as string | null) ?? meta['Serial'] ?? null,
-        category: (raw.category as string | null) ?? meta['Category'] ?? null,
-        supplier_name: (raw.supplier_name as string | null) ?? meta['Supplier'] ?? null,
-        department_name: (raw.department_name as string | null) ?? meta['Department'] ?? null,
-        purchase_date: (raw.purchase_date as string | null) ?? meta['Purchase Date'] ?? null,
-        remark: (raw.remark as string | null) ?? meta['Remark'] ?? (parts.length === 1 && !parts[0].includes(': ') ? parts[0] : null),
-      }
-    }
-    return row
-  })
+  return many<Tables<'maintenance'>>(`SELECT * FROM public.maintenance ORDER BY date DESC`)
 }
 
 export async function createMaintenance(record: Inserts<'maintenance'>) {
-  const id = nextId('MNT', 5)
-  const r = record as Record<string, unknown>
-  try {
-    return normalizeRow(await one<Row>(
-      `INSERT INTO public.maintenance (id,item_name,brand,model,location,serial_number,category,status,cost,purchase_date,supplier_name,department_name,date,remark)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
-      [id,r.item_name,r.brand ?? null,r.model ?? null,r.location ?? null,r.serial_number ?? null,r.category ?? null,r.status ?? 'Completed',r.cost ?? 0,r.purchase_date ?? null,r.supplier_name ?? null,r.department_name ?? null,r.date ?? new Date().toISOString().slice(0,10),r.remark ?? null],
-    ))
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error)
-    if (msg.includes('"brand"') || msg.includes('schema cache')) {
-      const details = [
-        r.brand && `Brand: ${r.brand}`, r.model && `Model: ${r.model}`, r.location && `Location: ${r.location}`,
-        r.serial_number && `Serial: ${r.serial_number}`, r.category && `Category: ${r.category}`,
-        r.supplier_name && `Supplier: ${r.supplier_name}`, r.department_name && `Department: ${r.department_name}`,
-        r.purchase_date && `Purchase Date: ${r.purchase_date}`, r.remark && `Remark: ${r.remark}`,
-      ].filter(Boolean).join(' | ')
-      return normalizeRow(await one<Row>(
-        `INSERT INTO public.maintenance (id,item_name,date,cost,status,description) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-        [id,r.item_name,r.date ?? new Date().toISOString().slice(0,10),r.cost ?? 0,r.status ?? 'Completed',details || null],
-      ))
-    }
-    throw error
-  }
+  return one<Row>(
+    `INSERT INTO public.maintenance (id,item_name,brand,model,location,serial_number,category,status,cost,purchase_date,supplier_name,department_name,date,remark)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+    [
+      nextId('MNT', 5), record.item_name, record.brand ?? null, record.model ?? null, record.location ?? null,
+      record.serial_number ?? null, record.category ?? null, record.status ?? 'Completed', record.cost ?? 0,
+      record.purchase_date ?? null, record.supplier_name ?? null, record.department_name ?? null,
+      record.date ?? todayIso(), record.remark ?? null,
+    ],
+  )
 }
 
 export async function updateMaintenance(id: string, updates: Updates<'maintenance'>) {
-  const r = updates as Record<string, unknown>
-  try {
-    const data = { ...updates } as Row
-    const { sql, values } = setClauses(data)
-    return normalizeRow(await one<Row>(`UPDATE public.maintenance SET ${sql} WHERE id = $${values.length + 1} RETURNING *`, [...values, id]))
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error)
-    if (msg.includes('"brand"') || msg.includes('schema cache')) {
-      const details = [
-        r.brand && `Brand: ${r.brand}`, r.model && `Model: ${r.model}`, r.location && `Location: ${r.location}`,
-        r.serial_number && `Serial: ${r.serial_number}`, r.category && `Category: ${r.category}`,
-        r.supplier_name && `Supplier: ${r.supplier_name}`, r.department_name && `Department: ${r.department_name}`,
-        r.purchase_date && `Purchase Date: ${r.purchase_date}`, r.remark && `Remark: ${r.remark}`,
-      ].filter(Boolean).join(' | ')
-      const fallback: Row = {}
-      for (const k of ['item_name','date','cost','status']) if (r[k] !== undefined) fallback[k] = r[k]
-      const hasExpanded = ['brand','model','location','serial_number','category','supplier_name','department_name','purchase_date','remark'].some((k) => r[k] !== undefined)
-      if (hasExpanded) fallback.description = details || null
-      const { sql, values } = setClauses(fallback)
-      return normalizeRow(await one<Row>(`UPDATE public.maintenance SET ${sql} WHERE id = $${values.length + 1} RETURNING *`, [...values, id]))
-    }
-    throw error
-  }
+  const { sql, values } = setClauses(updates)
+  return one<Row>(`UPDATE public.maintenance SET ${sql} WHERE id = $${values.length + 1} RETURNING *`, [...values, id])
 }
 
 export async function deleteMaintenance(id: string) {
@@ -378,19 +340,22 @@ export async function deleteMaintenance(id: string) {
   return true
 }
 
+// ---------------------------------------------------------------------------
+// Company settings and logo
+// ---------------------------------------------------------------------------
+
 export async function getCompanySettings() {
   const rows = await many<Tables<'company_settings'>>(`SELECT * FROM public.company_settings WHERE id = 1 LIMIT 1`)
   return rows[0] ?? null
 }
 
 export async function saveCompanySettings(settings: Updates<'company_settings'>) {
-  const r = settings as Record<string, unknown>
   return one<Tables<'company_settings'>>(
     `INSERT INTO public.company_settings (id,name,address,phone,email,logo_path,login_subtitle,updated_at)
      VALUES (1,$1,$2,$3,$4,$5,$6, timezone('utc'::text, now()))
      ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name,address=EXCLUDED.address,phone=EXCLUDED.phone,email=EXCLUDED.email,logo_path=EXCLUDED.logo_path,login_subtitle=EXCLUDED.login_subtitle,updated_at=EXCLUDED.updated_at
      RETURNING *`,
-    [r.name ?? '', r.address ?? null, r.phone ?? null, r.email ?? null, r.logo_path ?? null, r.login_subtitle ?? null],
+    [settings.name ?? '', settings.address ?? null, settings.phone ?? null, settings.email ?? null, settings.logo_path ?? null, settings.login_subtitle ?? null],
   )
 }
 
@@ -430,51 +395,47 @@ export async function uploadCompanyLogo(file: File): Promise<string> {
   return `${endpoint.replace(/\/+$/, '')}/${LOGO_BUCKET}/${key}`
 }
 
+// ---------------------------------------------------------------------------
+// Sign-in accounts (app_users). Password hashes never leave the database.
+// ---------------------------------------------------------------------------
 
-export async function createRequest(request: Inserts<'requests'>) {
-  const id = nextId('REQ', 5)
-  const r = request as Record<string, unknown>
-  return normalizeRow(await one<Row>(
-    `INSERT INTO public.requests (id,dept,item_name,qty,date,requested_by,status) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-    [id,r.dept,r.item_name,r.qty,r.date ?? new Date().toISOString().slice(0,10),r.requested_by,r.status ?? 'Pending'],
-  ))
-}
-
-export async function updateRequestStatus(id: string, status: string) {
-  return normalizeRow(await one<Row>(`UPDATE public.requests SET status = $1 WHERE id = $2 RETURNING *`, [status, id]))
-}
-
-export async function loginUser(username: string, password: string): Promise<{ ok: boolean; display_name: string | null }> {
-  const rows = await many<{ ok: boolean; display_name: string | null }>(`SELECT ok, display_name FROM public.login_user($1,$2)`, [username, password])
-  const direct = rows[0] ?? { ok: false, display_name: null }
-  if (direct.ok) return direct
-  try {
-    const users = await getLoginUsers()
-    const lower = username.toLowerCase()
-    const canonical = users.find((u) => u.username.toLowerCase() === lower)?.username ?? null
-    if (canonical && canonical !== username) {
-      const retry = await many<{ ok: boolean; display_name: string | null }>(`SELECT ok, display_name FROM public.login_user($1,$2)`, [canonical, password])
-      return retry[0] ?? direct
-    }
-  } catch {}
-  return direct
-}
+type LoginResult = { ok: boolean; display_name: string | null }
 
 export type LoginUserRow = { username: string; display_name: string | null; created_at: string }
+
+const callLogin = async (username: string, password: string): Promise<LoginResult> =>
+  (await many<LoginResult>(`SELECT ok, display_name FROM public.login_user($1,$2)`, [username, password]))[0] ?? {
+    ok: false,
+    display_name: null,
+  }
+
+export async function loginUser(username: string, password: string): Promise<LoginResult> {
+  const direct = await callLogin(username, password)
+  if (direct.ok) return direct
+  // Usernames are stored lower-case; retry with the stored spelling when only the case differs.
+  const users = await getLoginUsers().catch(() => [])
+  const stored = users.find((u) => u.username.toLowerCase() === username.toLowerCase())?.username
+  return stored && stored !== username ? callLogin(stored, password) : direct
+}
 
 export async function getLoginUsers(): Promise<LoginUserRow[]> {
   return many<LoginUserRow>(`SELECT username, display_name, created_at FROM public.list_login_users()`)
 }
 
+/** Returns false when the username is already taken. */
 export async function createLoginUser(username: string, password: string, displayName?: string): Promise<boolean> {
   const normalized = username.trim().toLowerCase()
   const existing = await getLoginUsers()
   if (existing.some((u) => u.username.toLowerCase() === normalized)) return false
-  const rows = await many<{ create_login_user: boolean }>(`SELECT public.create_login_user($1,$2,$3) AS create_login_user`, [normalized, password, displayName?.trim() || null])
-  return rows[0]?.create_login_user ?? false
+  const rows = await many<{ created: boolean }>(`SELECT public.create_login_user($1,$2,$3) AS created`, [
+    normalized,
+    password,
+    displayName?.trim() || null,
+  ])
+  return rows[0]?.created ?? false
 }
 
 export async function deleteLoginUser(username: string): Promise<boolean> {
-  const rows = await many<{ delete_login_user: boolean }>(`SELECT public.delete_login_user($1) AS delete_login_user`, [username])
-  return rows[0]?.delete_login_user ?? false
+  const rows = await many<{ deleted: boolean }>(`SELECT public.delete_login_user($1) AS deleted`, [username])
+  return rows[0]?.deleted ?? false
 }

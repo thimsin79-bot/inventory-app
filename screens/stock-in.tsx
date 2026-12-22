@@ -6,7 +6,7 @@ import {
   createPurchase,
   updatePurchase,
   getInventoryItems,
-  updateItem,
+  adjustItemQty,
   getSuppliers,
 } from '@/services/inventoryService'
 import type { Tables } from '@/types/database.types'
@@ -126,7 +126,7 @@ export default function StockInPage() {
           status: 'Received',
         })
       }
-      await updateItem(item.id, { qty: item.qty + qty, min_qty: min ?? item.min_qty })
+      if (!(await adjustItemQty(item.id, qty, min ?? undefined))) throw new Error('That item no longer exists. Refresh and try again.')
       setReceiveOpen(false)
       setNotice(`Received ${qty} ${item.unit} of ${item.name}`)
       purchases.reload()

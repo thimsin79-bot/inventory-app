@@ -77,12 +77,13 @@ hooks/useAsyncData.ts     loading/error/reload wrapper; refetches quietly when i
 lib/screens.ts            SCREEN_IDS, hash helpers (hrefFor, useCurrentScreen, replaceScreen, screenFromPath)
 lib/screenActivity.ts     ScreenActiveContext — tells a mounted screen whether it is the visible one
 lib/session.ts            localStorage sign-in flag helpers
-lib/db.ts                 getDb()/sql helper (used by api/neon-test); the service has its own getSql()
+lib/db.ts                 getDb(): the one Neon client (used by services/db.ts and api/neon-test)
 lib/preferences.ts        browser-only preferences + theme resolution
 lib/itemsCsv.ts           items CSV contract (columns, export mapping, parse + row validation)
 lib/logo.ts               sync logo helpers (kept out of the 'use server' module on purpose)
 lib/realtime/server.ts    realtime demo server helper
-services/inventoryService.ts   all data access ('use server', Neon)
+services/inventoryService.ts   all data access ('use server', Neon), grouped by area with section headers
+services/db.ts            query helpers (one/many/exec), row normalisation, SQL builders; server-only, no 'use server'
 neon/schema.sql           tables (categories, suppliers, warehouses, departments, items, purchases,
                           purchase_items, requests, maintenance, company_settings, app_users)
 neon/seed.sql             sample data
@@ -114,7 +115,7 @@ scripts/                  test-neon.mjs, reset-password.mjs, import-sheet.mjs, p
 
 - First line is `'use server'`: **every export must be an `async` function**. Sync helpers and constants
   go elsewhere (e.g. `lib/logo.ts`). Do not import the Neon driver or read `DATABASE_URL` in client code.
-- Raw SQL through `getSql()` → `one` / `many` / `exec` helpers. Always parameterize (`$1…`); the
+- Raw SQL through the `one` / `many` / `exec` helpers in `services/db.ts` (they use `getDb()`). Always parameterize (`$1…`); the
   dynamic `setClauses` builder quotes column names from object keys, so only pass trusted keys.
 - `normalizeRow` converts numeric columns to numbers and `Date` values to `'YYYY-MM-DD'` / ISO strings —
   the UI expects strings.
@@ -123,6 +124,12 @@ scripts/                  test-neon.mjs, reset-password.mjs, import-sheet.mjs, p
 - Maintenance records store item/brand/model/location/serial/category/purchase date/supplier/department
   snapshots (no FK to `items`). `createMaintenance`/`getMaintenance` still contain a fallback that packs
   metadata into `description` for an older table shape — check `neon/schema.sql` before relying on it.
+- **Unique values**: serial numbers (items) and names (categories, suppliers, departments) are unique ignoring case
+  and spaces. Screens call `findDuplicateSerial` / `isNameTaken` first for a friendly field error (errors thrown
+  from server actions are masked in production); the create/update functions enforce the same rule.
+- **Stock changes** go through `adjustItemQty(id, delta)` (one atomic UPDATE, returns null when stock would go
+  negative). Never write `qty` from a value read earlier in the browser: two people would overwrite each other.
+- Default dates use `todayIso()` (Asia/Phnom_Penh), not `new Date().toISOString()` (UTC, a day behind overnight).
 - Stock In / Stock Out reuse `purchases`, `requests`, `items`, `suppliers`; low stock is `qty <= min_qty`
   (`components/LowStockTable.tsx`).
 
@@ -204,7 +211,7 @@ npm run test:neon      # live Neon connectivity (needs DATABASE_URL)
    `public/*.svg` files.
 3a. `vercel.json` region moved `syd1` → `sin1` on 2026-12-21 (Neon is `aws-ap-southeast-1`); takes effect on the
    next deploy.   `/api/neon-test` is public but, in production, reveals only whether the DB is reachable (hardened 2026-12-21).
-4. `lib/db.ts` and the service's `getSql()` duplicate the Neon client setup.
+4. ~~Duplicate Neon client setup~~ — done: `lib/db.ts` is the only client.
 5. Rotate any credentials that were ever pasted into chat (old Supabase keys, the Neon DB password, the admin
    sign-in password).
 6. Default login: `neon/seed.sql` creates `admin` / `password123` through a `create_login_user` SQL

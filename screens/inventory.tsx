@@ -6,6 +6,8 @@ import {
   getInventoryItems,
   createItem,
   updateItem,
+  adjustItemQty,
+  findDuplicateSerial,
   deleteItem,
   getCategories,
   getSuppliers,
@@ -135,6 +137,18 @@ export default function InventoryPage() {
     setFormErrors(errors)
     if (Object.keys(errors).length > 0) return
 
+    // Friendly duplicate check (the server enforces the same rule when saving).
+    try {
+      const dup = row.serial_number ? await findDuplicateSerial(row.serial_number, editing?.id) : null
+      if (dup) {
+        setFormErrors({ serial_number: `Already used by ${dup.name} (${dup.barcode}).` })
+        return
+      }
+    } catch (e) {
+      setActionError(errorMessage(e))
+      return
+    }
+
     const ok = editing
       ? await run(() => updateItem(editing.id, row), `Updated ${row.name}`)
       : await run(async () => createItem({ ...row, barcode: await nextBarcode() }), `Created ${row.name}`)
@@ -147,7 +161,9 @@ export default function InventoryPage() {
 
   async function submitMovement(delta: number) {
     if (!moving) return
-    const ok = await run(() => updateItem(moving.id, { qty: moving.qty + delta }), 'Quantity adjusted')
+    const ok = await run(async () => {
+      if (!(await adjustItemQty(moving.id, delta))) throw new Error('Not enough stock. It may have just changed, so refresh and try again.')
+    }, 'Quantity adjusted')
     if (ok) setMoving(null)
   }
 

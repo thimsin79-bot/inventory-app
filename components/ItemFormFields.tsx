@@ -134,7 +134,7 @@ export function ItemFormFields({
         <Input id="item-model" value={form.model} onChange={(e) => set('model', e.target.value)} placeholder="Optional" />
       </Field>
       
-      <Field label="Serial Number" htmlFor="item-serial">
+      <Field label="Serial Number" error={errors.serial_number} htmlFor="item-serial">
         <Input id="item-serial" value={form.serial_number} onChange={(e) => set('serial_number', e.target.value)} placeholder="Optional" />
       </Field>
       <Field label="Quantity" error={errors.qty} htmlFor="item-qty" required>

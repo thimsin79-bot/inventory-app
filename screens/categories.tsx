@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { getCategories, createCategory, updateCategory, deleteCategory } from '@/services/inventoryService'
+import { getCategories, createCategory, updateCategory, deleteCategory, isNameTaken } from '@/services/inventoryService'
 import type { Tables } from '@/types/database.types'
 import { errorMessage } from '@/utils/errors'
 import { useAsyncData } from '@/hooks/useAsyncData'
@@ -67,6 +67,10 @@ export default function CategoriesPage() {
     setBusy(true)
     setFormError(null)
     try {
+      if (await isNameTaken('category', form.name, editing?.id)) {
+        setNameError('A category with this name already exists.')
+        return
+      }
       const values = { name: form.name.trim(), description: form.description.trim() || null }
       if (editing) {
         await updateCategory(editing.id, values)
