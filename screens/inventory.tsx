@@ -432,7 +432,11 @@ export default function InventoryPage() {
                 value={purchaseDate}
                 onChange={(e) => setPurchaseDate(e.target.value)}
                 aria-label="Filter by purchase date"
-                className={purchaseDate ? 'w-full' : 'w-full text-transparent focus:text-zinc-900 dark:focus:text-zinc-100'}
+                className={
+                  purchaseDate
+                    ? 'w-full'
+                    : 'w-full text-transparent focus:text-zinc-900 dark:focus:text-zinc-100 [&::-webkit-datetime-edit]:opacity-0 focus:[&::-webkit-datetime-edit]:opacity-100'
+                }
                 title="Filter by date of purchase"
               />
             </div>
