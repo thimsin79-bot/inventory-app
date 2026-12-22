@@ -4,6 +4,33 @@ import { useEffect, useRef, useState } from 'react'
 import { Modal } from './Modal'
 import { Button, Notice } from './ui'
 
+// Focus is a camera setting that TypeScript's DOM types do not include, so it is cast.
+type FocusConstraints = { advanced: Array<{ focusMode: string }> }
+
+function videoTrack(video: HTMLVideoElement | null): MediaStreamTrack | undefined {
+  const stream = video?.srcObject
+  return stream instanceof MediaStream ? stream.getVideoTracks()[0] : undefined
+}
+
+function applyFocus(track: MediaStreamTrack, mode: string) {
+  const constraints: FocusConstraints = { advanced: [{ focusMode: mode }] }
+  return track.applyConstraints(constraints as MediaTrackConstraints).catch(() => undefined)
+}
+
+// Keep the lens adjusting while the code is held in view.
+function setContinuousFocus(video: HTMLVideoElement | null) {
+  const track = videoTrack(video)
+  if (track) void applyFocus(track, 'continuous')
+}
+
+// Tap the picture to focus on that spot: one focus pass, then back to continuous.
+async function tapToFocus(video: HTMLVideoElement | null) {
+  const track = videoTrack(video)
+  if (!track) return
+  await applyFocus(track, 'single-shot')
+  await applyFocus(track, 'continuous')
+}
+
 // Scans barcodes with the device camera (phone or laptop). Mounted only while open, so it
 // starts the camera on mount and stops it on unmount. The reader library is loaded on demand.
 export function CameraScanner({
@@ -38,7 +65,15 @@ export function CameraScanner({
         const preview = videoRef.current
         if (!preview) throw new Error('The camera preview is not ready. Close and try again.')
         const controls = await reader.decodeFromConstraints(
-          { video: { facingMode: { ideal: 'environment' } }, audio: false },
+          {
+            video: {
+              facingMode: { ideal: 'environment' },
+              // A sharper picture makes small barcodes readable from a distance.
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+            },
+            audio: false,
+          },
           preview,
           (result) => {
             if (!result || done) return
@@ -51,6 +86,7 @@ export function CameraScanner({
           controls.stop()
         } else {
           stop = () => controls.stop()
+          setContinuousFocus(preview)
         }
       } catch (e) {
         if (!cancelled) {
@@ -89,6 +125,8 @@ export function CameraScanner({
       <div className="space-y-3">
         <video
           ref={videoRef}
+          onClick={() => void tapToFocus(videoRef.current)}
+          title="Tap the picture to refocus"
           autoPlay
           muted
           playsInline
